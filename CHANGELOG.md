@@ -23,7 +23,10 @@ version bump are never delivered to already-installed users.
   Measured with the module and gate swapped in place: only `stale-14` and `stale-15` change (STALE
   before, silent now); `stale-13`, `16`, `17` give the same result on both; gate parity 53/53 in
   both modes.
-- **Attribution in that report, measured on the session's bitácora:** the warning was not caused
+- **Attribution in that report, measured on the session's bitácora** (VPS host `claude-vzert`,
+  `/home/vzert/workspace/.claude/memory/bitacora/2026-11-06/nesquitmx-bb65e66b-b39f-447f-b77f-2ae4b61a05f8.jsonl`:
+  the human's `gh pr merge 91 …` is a `prompt` event at 21:48:23Z; the agent's Bash calls after it
+  are `gh pr view`/`gh run list` until 22:12:00Z, the chained delete): the warning was not caused
   by the human's `!gh pr merge` — a `<bash-input>` user event never becomes a Bash item, and
   `stale-13` now pins that. The trigger was the agent's own
   `comms-send.sh …; rm -rf /tmp/tmp.XXXXXX`: the own-temp-dir exemption (0.55.0) holds only for

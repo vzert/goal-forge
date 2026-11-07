@@ -690,6 +690,17 @@ STALE_CASES = [
       {"timestamp": T2, "user": "Stop hook feedback:\ngoalspec: ...", "isMeta": True},
       {"timestamp": T2, "text": "still going"}],
      "still going"),
+    # 18 (external round on 0.68.6): a queued_command attachment is NOT a wake. Measured over 400
+    # local transcripts: 503 follow a tool_result and 98 another queued_command, none an end of
+    # turn or a stop_hook_summary -- they are deliveries in the middle of a busy turn. Counting
+    # them would lose the warning in the very turn the command ran.
+    ("stale-18-push-then-mid-turn-queued-notification-STALE",
+     lambda: stale_repo("s18", {"src/app.js": "code"}, T2),
+     [{"timestamp": T0, "text": SPEC}, {"timestamp": T1, "text": CR_NONE},
+      {"timestamp": T2, "bash": "git push origin main", "text": "pushed."},
+      {"notify": "b18", "timestamp": T2},
+      {"timestamp": T2, "text": "still going"}],
+     "still going"),
     ("stale-17-prompt-then-push-STALE",
      lambda: stale_repo("s17", {"src/app.js": "code"}, T2),
      [{"timestamp": T0, "text": SPEC}, {"timestamp": T1, "text": CR_NONE},

@@ -221,7 +221,7 @@ Run the suite again on the restored module, diff, and remove `$KEEP` only after 
 0.48.1 measured its `git merge-base` fix this way: identical in both modes here,
 and only the two new cases changed in the precheck suite.
 
-**Staleness backstop cases (`stale-01`..`17`; 01-04 from 0.32.0; 10-12 from 0.55.0; 13-17 from 0.68.6)** live in this same file but run separately
+**Staleness backstop cases (`stale-01`..`18`; 01-04 from 0.32.0; 10-12 from 0.55.0; 13-18 from 0.68.6)** live in this same file but run separately
 from `CASES`/`suite()`/`--compare` above — they need LIVE git state (`hooks/lib/terminal_actions.py`'s
 `commits_since()`), unlike every other case here, which is pure-transcript with no filesystem
 involved. Each builds its own synthetic repo with a commit stamped at a fixed `GIT_COMMITTER_DATE`
@@ -237,7 +237,7 @@ warning is said in the turn the command ran: the backstop reads only commands af
 `wake` (a real prompt, a task notification, a hand-back). **14**/**15**: a push, then a new prompt
 or a task notification -> silent (STALE before 0.68.6, measured with the module swapped).
 **16**: a push, then a blocked Stop's feedback (`isMeta`, no `origin`: the same turn under
-`GOAL_GATE_ENFORCE=1`) -> still STALE. **17**: a prompt, then the push -> STALE. **13**: a human
+`GOAL_GATE_ENFORCE=1`) -> still STALE. **17**: a prompt, then the push -> STALE. **18**: a push, then a `queued_command` attachment (a delivery in the middle of a busy turn, never after a Stop in 400 transcripts) -> STALE: it is not a wake. **13**: a human
 `!gh pr merge` (`<bash-input>`) is not an agent Bash call -> silent, on both versions. **05** (0.45.0) is 01 with the field `/push` form,
 `SKILL_AUTHORIZED=1 git -C <repo> push -u origin <branch>`: `classify()` returned None for git's
 global options before 0.45.0, so this backstop never saw that push. **06**/**07** (0.46.1) pin
@@ -354,7 +354,7 @@ after any active one (`silence-resets-after-active-turn-SPEAKS`) both speak; the
 consecutive parked turns (`silence-second-parked-SILENT`, `silence-third-parked-SILENT`) do not. The
 first case is the regression control for a real bug found while building this: an earlier draft
 counted the goal-spec-announcement turn itself as "the prior parked turn", which silenced the very
-first reminder of every session — exactly backwards. The staleness backstop (`stale-01`..`17` above)
+first reminder of every session — exactly backwards. The staleness backstop (`stale-01`..`18` above)
 is deliberately EXEMPT from this silence (`skip_general_silence=True` at its own call site) — a
 terminal action having run after the operative close does not become less true because a later turn
 also failed to re-declare, and `stale-01` already pins that it must always fire.

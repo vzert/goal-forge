@@ -824,11 +824,13 @@ def _collect_event(ev, items, state=None):
             items.append({"kind": "wake", "timestamp": ev.get("timestamp"), "text": ""})
         elif utexts and isinstance(ev.get("origin"), dict):
             # 0.68.6 (#10489): something else that starts a new turn of the model — a background
-            # task reported back (`<task-notification>`) or a subagent hand-back. Measured over the
-            # last 300 local transcripts: 399 task notifications and 374 hand-backs, all with
-            # `origin`; 228 "Stop hook feedback" events (a blocked Stop making the model go on in
-            # the SAME turn) and 25 human `!` commands (`<bash-input>`, which does not run the
-            # model), none with it. last_wake_index() reads this; user_prompt keeps its meaning.
+            # task reported back (`<task-notification>`) or a subagent hand-back. Measured on
+            # 2026-11-07 over the 300 newest local transcripts (the counts grow with every new
+            # session; the split is what holds): every task notification (~400) and hand-back
+            # (~375) carries `origin`; no "Stop hook feedback" event (~230: a blocked Stop making
+            # the model go on in the SAME turn) and no human `!` command (25, `<bash-input>`,
+            # which does not run the model) does. A queued_command attachment is not a wake
+            # either: none of ~850 over 600 transcripts followed an end of turn (stale-18). last_wake_index() reads this; user_prompt keeps its meaning.
             items.append({"kind": "wake", "timestamp": ev.get("timestamp"), "text": ""})
         return
     if ev.get("type") != "assistant":
