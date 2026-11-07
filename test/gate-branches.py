@@ -525,8 +525,14 @@ def stale_transcript(events, name):
             if "user" in ev:
                 # A user event (0.48.0): a typed `/goalspec` reaches the transcript only as the
                 # harness's `<command-name>` tag inside one.
-                fh.write(json.dumps({"type": "user", "timestamp": ev.get("timestamp"),
-                                     "message": {"role": "user", "content": ev["user"]}}) + "\n")
+                # 0.68.6: `isMeta` and `origin` as the harness writes them (a blocked Stop's
+                # feedback is isMeta with no origin; a task notification carries origin).
+                uev = {"type": "user", "timestamp": ev.get("timestamp"),
+                       "message": {"role": "user", "content": ev["user"]}}
+                for k in ("isMeta", "origin"):
+                    if k in ev:
+                        uev[k] = ev[k]
+                fh.write(json.dumps(uev) + "\n")
                 continue
             if "skill" in ev:
                 content.append({"type": "tool_use", "name": "Skill", "id": "sk-" + ev["skill"],
@@ -648,6 +654,48 @@ STALE_CASES = [
      [{"timestamp": T0, "text": SPEC}, {"timestamp": T1, "text": CR_NONE},
       {"timestamp": T2, "bash": "rm -rf build/", "text": "cleaned up."}],
      "still working, no fresh review this turn"),
+    # 0.68.6 (#10489, VPS report 2026-11-06): the warning is said in the turn the command ran, not
+    # on every later turn. 14: a new human prompt after the push -> silent (STALE before). 15: the
+    # same with a task notification as the wake -> silent. 16: the push, then a blocked Stop's
+    # feedback (isMeta, no origin: the same turn going on under GOAL_GATE_ENFORCE=1) -> still
+    # STALE. 17: the push runs AFTER the new prompt -> STALE. 13 pins what the report asked first:
+    # a human `!gh pr merge` (a <bash-input> user event, not an agent Bash call) is not counted —
+    # true before this release too, measured rather than read.
+    ("stale-13-human-bash-input-merge-NOT-STALE",
+     lambda: stale_repo("s13", {"src/app.js": "code"}, T2),
+     [{"timestamp": T0, "text": SPEC}, {"timestamp": T1, "text": CR_NONE},
+      {"timestamp": T2, "user": "<bash-input>gh pr merge 91 --repo o/r --merge</bash-input>"},
+      {"timestamp": T2, "user": "<bash-stdout>merged</bash-stdout><bash-stderr></bash-stderr>"},
+      {"timestamp": T2, "text": "ok"}],
+     "still working, no fresh review this turn"),
+    ("stale-14-push-earlier-turn-then-prompt-NOT-STALE",
+     lambda: stale_repo("s14", {"src/app.js": "code"}, T2),
+     [{"timestamp": T0, "text": SPEC}, {"timestamp": T1, "text": CR_NONE},
+      {"timestamp": T2, "bash": "git push origin main", "text": "pushed."},
+      {"timestamp": T2, "user": "dame la url del mensaje"},
+      {"timestamp": T2, "text": "aqui esta la url"}],
+     "aqui esta la url"),
+    ("stale-15-push-earlier-turn-then-task-notification-NOT-STALE",
+     lambda: stale_repo("s15", {"src/app.js": "code"}, T2),
+     [{"timestamp": T0, "text": SPEC}, {"timestamp": T1, "text": CR_NONE},
+      {"timestamp": T2, "bash": "git push origin main", "text": "pushed."},
+      {"timestamp": T2, "user": "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>",
+       "origin": {"kind": "task-notification"}},
+      {"timestamp": T2, "text": "el proceso termino"}],
+     "el proceso termino"),
+    ("stale-16-push-then-blocked-stop-feedback-STALE",
+     lambda: stale_repo("s16", {"src/app.js": "code"}, T2),
+     [{"timestamp": T0, "text": SPEC}, {"timestamp": T1, "text": CR_NONE},
+      {"timestamp": T2, "bash": "git push origin main", "text": "pushed."},
+      {"timestamp": T2, "user": "Stop hook feedback:\ngoalspec: ...", "isMeta": True},
+      {"timestamp": T2, "text": "still going"}],
+     "still going"),
+    ("stale-17-prompt-then-push-STALE",
+     lambda: stale_repo("s17", {"src/app.js": "code"}, T2),
+     [{"timestamp": T0, "text": SPEC}, {"timestamp": T1, "text": CR_NONE},
+      {"timestamp": T2, "user": "sube el cambio"},
+      {"timestamp": T2, "bash": "git push origin main", "text": "pushed."}],
+     "pushed."),
 ]
 
 

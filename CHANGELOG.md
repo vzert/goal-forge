@@ -6,6 +6,29 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.68.6] - 2026-11-07
+
+### Fixed
+
+- **The Stop gate's staleness warning (`completion-review:stale-terminal-action-after-close`) is
+  said in the turn the command ran, not again on every later turn.** VPS report #10489
+  (2026-11-06): after one terminal command the warning came back on every turn until a new close,
+  including turns that ran nothing ("give me the message URL"); a second session (2026-10-26) paid
+  one explanation per turn while waiting on a background process, and the 11-07 session wrote
+  itself a memory to ignore the hook. The backstop now reads only the commands after the later of
+  the last completion-review and the last event that started a turn of the model: a real user
+  prompt, a task notification or a subagent hand-back (new `wake` item in
+  `hooks/lib/terminal_actions.py`, `last_wake_index()`). A blocked Stop's feedback is not a wake,
+  so under `GOAL_GATE_ENFORCE=1` the re-entrant Stop of the same turn still sees the command.
+  Measured with the module and gate swapped in place: only `stale-14` and `stale-15` change (STALE
+  before, silent now); `stale-13`, `16`, `17` give the same result on both; gate parity 53/53 in
+  both modes.
+- **Attribution in that report, measured on the session's bitácora:** the warning was not caused
+  by the human's `!gh pr merge` — a `<bash-input>` user event never becomes a Bash item, and
+  `stale-13` now pins that. The trigger was the agent's own
+  `comms-send.sh …; rm -rf /tmp/tmp.XXXXXX`: the own-temp-dir exemption (0.55.0) holds only for
+  the bare `rm -rf <path>` form, on purpose, and a chained delete stays terminal. Unchanged.
+
 ## [0.68.5] - 2026-10-23
 
 ### Fixed

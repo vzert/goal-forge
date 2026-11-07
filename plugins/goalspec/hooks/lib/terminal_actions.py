@@ -821,6 +821,15 @@ def _collect_event(ev, items, state=None):
             # A real user prompt (not a tool_result, not a harness-injected meta
             # message): the turn boundary waiver_covers_command() scopes to.
             items.append({"kind": "user_prompt", "timestamp": ev.get("timestamp"), "text": ""})
+            items.append({"kind": "wake", "timestamp": ev.get("timestamp"), "text": ""})
+        elif utexts and isinstance(ev.get("origin"), dict):
+            # 0.68.6 (#10489): something else that starts a new turn of the model — a background
+            # task reported back (`<task-notification>`) or a subagent hand-back. Measured over the
+            # last 300 local transcripts: 399 task notifications and 374 hand-backs, all with
+            # `origin`; 228 "Stop hook feedback" events (a blocked Stop making the model go on in
+            # the SAME turn) and 25 human `!` commands (`<bash-input>`, which does not run the
+            # model), none with it. last_wake_index() reads this; user_prompt keeps its meaning.
+            items.append({"kind": "wake", "timestamp": ev.get("timestamp"), "text": ""})
         return
     if ev.get("type") != "assistant":
         return
@@ -996,6 +1005,21 @@ def last_completion_review_index(items):
     idx = None
     for i, it in enumerate(items):
         if it["kind"] == "text" and re.search(CR_RE, it["text"], re.I):
+            idx = i
+    return idx
+
+
+def last_wake_index(items, floor=None):
+    """0.68.6 (#10489) — index of the last item that started a turn of the model (a real user
+    prompt, a task notification, a subagent hand-back; see the "wake" items in _collect_event), or
+    `floor` when none comes after it. The Stop gate's staleness backstop reads terminal commands only
+    after max(last completion-review, last wake): it warns in the turn the command ran, not in every
+    later turn until a new close. Field report: a session got the warning on every turn after one
+    command, including "give me the message URL" turns, and wrote itself a memory to ignore the hook.
+    A blocked Stop is not a wake, so under GOAL_GATE_ENFORCE=1 the re-entrant Stop still sees it."""
+    idx = floor
+    for i, it in enumerate(items):
+        if it["kind"] == "wake" and (floor is None or i > floor):
             idx = i
     return idx
 

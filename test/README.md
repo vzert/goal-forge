@@ -221,7 +221,7 @@ Run the suite again on the restored module, diff, and remove `$KEEP` only after 
 0.48.1 measured its `git merge-base` fix this way: identical in both modes here,
 and only the two new cases changed in the precheck suite.
 
-**Staleness backstop cases (`stale-01`..`12`; 01-04 from 0.32.0; 10-12 from 0.55.0)** live in this same file but run separately
+**Staleness backstop cases (`stale-01`..`17`; 01-04 from 0.32.0; 10-12 from 0.55.0; 13-17 from 0.68.6)** live in this same file but run separately
 from `CASES`/`suite()`/`--compare` above — they need LIVE git state (`hooks/lib/terminal_actions.py`'s
 `commits_since()`), unlike every other case here, which is pure-transcript with no filesystem
 involved. Each builds its own synthetic repo with a commit stamped at a fixed `GIT_COMMITTER_DATE`
@@ -232,7 +232,13 @@ backstop exists for (a `none` review declared honestly before a merge, then the 
 turn with no fresh review). **02** confirms the same content exemption the PreToolUse precheck
 uses (memory-only change, not flagged). **03** confirms a FRESH review declared in the current
 turn is never stale regardless of what ran earlier. **04** confirms no terminal command at all
-after the review means nothing to flag. **05** (0.45.0) is 01 with the field `/push` form,
+after the review means nothing to flag. **13**-**17** (0.68.6, VPS report #10489) pin that the
+warning is said in the turn the command ran: the backstop reads only commands after the last
+`wake` (a real prompt, a task notification, a hand-back). **14**/**15**: a push, then a new prompt
+or a task notification -> silent (STALE before 0.68.6, measured with the module swapped).
+**16**: a push, then a blocked Stop's feedback (`isMeta`, no `origin`: the same turn under
+`GOAL_GATE_ENFORCE=1`) -> still STALE. **17**: a prompt, then the push -> STALE. **13**: a human
+`!gh pr merge` (`<bash-input>`) is not an agent Bash call -> silent, on both versions. **05** (0.45.0) is 01 with the field `/push` form,
 `SKILL_AUTHORIZED=1 git -C <repo> push -u origin <branch>`: `classify()` returned None for git's
 global options before 0.45.0, so this backstop never saw that push. **06**/**07** (0.46.1) pin
 *which* repo the backstop reads: the `-C` repo's commits, not the hook cwd's. 06 puts code in the
@@ -348,7 +354,7 @@ after any active one (`silence-resets-after-active-turn-SPEAKS`) both speak; the
 consecutive parked turns (`silence-second-parked-SILENT`, `silence-third-parked-SILENT`) do not. The
 first case is the regression control for a real bug found while building this: an earlier draft
 counted the goal-spec-announcement turn itself as "the prior parked turn", which silenced the very
-first reminder of every session — exactly backwards. The staleness backstop (`stale-01`..`12` above)
+first reminder of every session — exactly backwards. The staleness backstop (`stale-01`..`17` above)
 is deliberately EXEMPT from this silence (`skip_general_silence=True` at its own call site) — a
 terminal action having run after the operative close does not become less true because a later turn
 also failed to re-declare, and `stale-01` already pins that it must always fire.
