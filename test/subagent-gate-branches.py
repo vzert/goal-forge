@@ -17,7 +17,7 @@ and HOME, no network, no real ~/.claude.
 No predecessor exists (new in 0.66.0), so `--selftest` copies the plugin, applies one mutation at a
 time, and requires at least one case to notice.
 """
-import concurrent.futures, datetime, glob, json, os, shutil, subprocess, sys, tempfile
+import concurrent.futures, datetime, glob, json, os, re, shutil, subprocess, sys, tempfile
 import tmp_cleanup  # this run's own TMPDIR, removed at exit (p-1a5a4e9828)
 from suite_bash import BASH  # noqa: E402 — Git Bash on Windows, plain "bash" elsewhere
 
@@ -461,8 +461,16 @@ def c39(c):  # a change during the round with no transcript found: nothing can b
 
 
 def loose_objects(repo):
+    # Only real loose objects: .git/objects/<2 hex>/<38 or 62 hex>. Counting every file under
+    # .git/objects gave objects+-1 on the macos-26 runner image of 2026-11-30 (two runs of fc1f5ac,
+    # 2026-12-11): a file that is not an object was there before the round and gone after it.
     d = os.path.join(repo, ".git", "objects")
-    return sum(len(fs) for r, _, fs in os.walk(d) if os.path.basename(r) not in ("pack", "info"))
+    n = 0
+    for sub in os.listdir(d):
+        if re.fullmatch(r"[0-9a-f]{2}", sub) and os.path.isdir(os.path.join(d, sub)):
+            n += sum(1 for f in os.listdir(os.path.join(d, sub))
+                     if re.fullmatch(r"[0-9a-f]{38}|[0-9a-f]{62}", f))
+    return n
 
 
 def c41(c):  # 0.68.3: hashing the content stores nothing in the repository's .git
