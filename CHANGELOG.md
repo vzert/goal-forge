@@ -6,6 +6,36 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.68.7] - 2026-12-10
+
+### Fixed
+
+- **The Stop gate's missing-close reminder (`completion-review:absent`) no longer comes back on
+  every turn while a run waits on the human, in the shapes reproduced below.** Reported
+  2026-11-30: a run whose reviewer had held, and which needed the human to do something the agent
+  could not, got the reminder on every turn of the wait, over the agent's answer. The origin
+  session was not read; the shapes are synthetic transcripts. The parked-turn silence of 0.44.5
+  already mutes repeats, but these escaped it against 0.68.6:
+  - **The spec lived only in the checkpoint.** The silence found the start of the cycle only in
+    chat text, so with a checkpoint-only spec it stayed off for the whole session. It now also
+    starts the cycle at the `Write`/`Edit` that put a `## Goal-spec` in a `.goalspec/checkpoint*.md` (only this session's own, in normal use: the overwrite precheck refuses another session's)
+    (or in the plan file of plan mode, as `hooks/lib` reads it), when that is the later spec. A
+    rewrite of the checkpoint that carries the same spec block again (only Rounds or Next changed)
+    does not start a new cycle.
+  - **The agent quoted the same verdict again on each turn of the wait.** Any quoted verdict
+    counted as news. A verdict is now news the first time the cycle quotes it, and again only when
+    a source carrying it (a hand-back, an external output) arrived after its previous quote; as in
+    the floor's `round_flags`, a hold-only turn forgets the breaks quoted before it.
+  The first turn of a wait is still told; the repeats after it go quiet. Still told on every turn,
+  by design: a wait turn that posts a new `## Goal-spec` (a new spec starts a new cycle everywhere
+  in the gate) or that writes a well-formed `[COMPLETION-REVIEW: adversary|none …]` in prose (the
+  gate reads it as a close attempt). No new marker: a self-declared "waiting on the human" marker
+  would be a way out of the gate that the agent declares on its own.
+  `test/gate-branches.py` gains `turns-11`..`19` and `checkpoint-09` (the same window read per
+  record, in a transcript with no turn boundary); 11, 14 and 18 fail on 0.68.6, and a mutation of
+  each new rule turns 13, 16, 17 or 19 red. `--compare` against 0.68.6: parity, 53 branches, in
+  both modes.
+
 ## [0.68.6] - 2026-11-07
 
 ### Fixed

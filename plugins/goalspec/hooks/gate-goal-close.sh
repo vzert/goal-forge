@@ -148,9 +148,10 @@ GATE_PY='
 import json, sys, os, re
 
 # Shared terminal-action detection (hooks/lib/terminal_actions.py) — used below for the staleness
-# backstop only (step 5b). Absent/unimportable -> ta stays None and step 5b silently no-ops; every
-# check ABOVE and BELOW it in this file is unaffected, by construction (ta is referenced nowhere
-# else).
+# backstop (step 5b) and, since 0.68.7, for the checkpoint path regex and the plan-file test of the
+# parked-turn silence. Absent/unimportable -> ta stays None: step 5b silently no-ops, the silence
+# uses its own copy of the checkpoint regex and does not see a plan file; every other check is
+# unaffected.
 _libdir = os.environ.get("LIBDIR", "")
 if _libdir and _libdir not in sys.path:
     sys.path.insert(0, _libdir)
@@ -233,6 +234,31 @@ tx_turns = []
 tx_groups = []
 tx_group_open = False
 tx_boundary_seen = False
+# 0.68.7 (the parked-turn silence, below): where a spec was written to the checkpoint, as
+# (real-turn index, record index), and where each verdict source arrived, in real turns.
+tx_spec_writes = []
+tx_sources_g = []
+_GS_HDR_RE = re.compile(r"(^|\n)#{1,6}\s*Goal-spec\b", re.I)
+_CKPT_RE = getattr(ta, "CHECKPOINT_PATH_RE", None) if ta is not None else None
+if _CKPT_RE is None:
+    _CKPT_RE = re.compile(r"(^|/)\.goalspec/checkpoint(-[A-Za-z0-9._-]+)?\.md$")
+tx_last_spec_block = None
+
+def _spec_path(fp):
+    # The checkpoint of this session, or the plan file of plan mode (0.68.2), as hooks/lib reads them.
+    if _CKPT_RE.search(fp.replace(chr(92), "/")):
+        return True
+    try:
+        return bool(ta is not None and ta.is_plan_file(fp))
+    except Exception:
+        return False
+
+def _spec_block(body):
+    m = _GS_HDR_RE.search(body)
+    rest = body[m.end():]
+    lvl = len(re.match(r"\n?(#+)", body[m.start():]).group(1))
+    n = re.search(r"\n#{1,%d}\s" % lvl, rest)
+    return re.sub(r"\s+", " ", rest[:n.start()] if n else rest).strip().lower()
 
 def _is_turn_boundary(ev):
     # A Stop record ends a turn: Claude Code writes one after every Stop (measured 2026-10-18: present
@@ -308,21 +334,48 @@ if isinstance(tpath, str) and tpath and os.path.isfile(tpath):
                 _src = _source_text(ev)
                 if _src:
                     tx_sources.append((len(tx_turns), _src))
-                if _is_turn_boundary(ev):
+                _bd = _is_turn_boundary(ev)
+                if _bd:
                     tx_boundary_seen = True
                     tx_group_open = False
+                if _src:
+                    # 0.68.7: the same source, placed in real turns for the parked-turn silence.
+                    tx_sources_g.append((len(tx_groups) - (1 if tx_group_open else 0), _src))
+                if _bd:
                     continue
                 if ev.get("type") != "assistant":
                     continue
                 msg = ev.get("message") or {}
                 content = msg.get("content")
                 blocks = []
+                _rec_spec = False
                 if isinstance(content, str):
                     blocks.append(content)
                 elif isinstance(content, list):
                     for blk in content:
                         if isinstance(blk, dict) and blk.get("type") == "text":
                             blocks.append(blk.get("text") or "")
+                        elif isinstance(blk, dict) and blk.get("type") == "tool_use" \
+                                and blk.get("name") in ("Write", "Edit"):
+                            # 0.68.7: a ## Goal-spec written to a .goalspec checkpoint starts a
+                            # cycle for the parked-turn silence, as a spec posted in text does.
+                            _inp = blk.get("input") or {}
+                            _fp = _inp.get("file_path") or ""
+                            _body = _inp.get("content") or _inp.get("new_string") or ""
+                            # A rewrite that carries the same spec block again is not a new spec:
+                            # an agent that rewrites the whole file on each turn of a wait would
+                            # otherwise restart the cycle on each turn.
+                            if isinstance(_fp, str) and isinstance(_body, str) \
+                                    and _spec_path(_fp) and _GS_HDR_RE.search(_body):
+                                _blk = _spec_block(_body)
+                                if _blk != tx_last_spec_block:
+                                    tx_last_spec_block = _blk
+                                    _rec_spec = True
+                                    tx_spec_writes.append(
+                                        (len(tx_groups) - (1 if tx_group_open else 0), len(tx_turns)))
+                if blocks and _rec_spec:
+                    # read per record, a spec write in a record with text belongs to that record
+                    tx_spec_writes[-1] = (tx_spec_writes[-1][0], len(tx_turns) + 1)
                 if blocks:
                     tx_turns.append("\n".join(blocks))
                     if tx_group_open and tx_groups:
@@ -498,10 +551,8 @@ round_flags = round_flags[_cycle_start:]
 
 # General "parked-turn" silence (0.44.5) — extends, without touching, the pattern the floor already
 # uses below: "if this turn contributes nothing, the same was already true at the previous turn, and
-# it was already said then." A signal = a quoted verdict OR a completion-review attempt (even a
-# malformed one — trying to close is always news).
-def turn_has_signal(t):
-    return bool(turn_verdicts(t)) or bool(re.search(cr_pat, t, re.I))
+# it was already said then." News = a completion-review attempt (even a malformed one — trying to
+# close is always news) or a verdict that is new to the cycle (see _news_flags below, 0.68.7).
 
 # Build the turn sequence with the current one always represented exactly once at the tail. This is
 # a DIFFERENT dedup than the verdict-only append above (turns/lam_v): that one only needs to decide
@@ -512,7 +563,6 @@ def turn_has_signal(t):
 # lagging behind). Full-turn equality (not containment) answers that directly and generally, signal
 # or not. A false "new" classification on a verbatim-repeated turn just makes both neighbours parked
 # either way, which does not change the silence outcome — so this is safe even on the coincidence.
-lam_has_signal = turn_has_signal(lam_text)
 _lam_norm_full = re.sub(r"\s+", " ", lam_text).strip().lower()
 if tx_boundary_seen:
     # 0.65.1: real turns (tx_groups, see the transcript read). The current turn is the open group
@@ -528,8 +578,6 @@ if tx_boundary_seen:
             sig_turns[-1] = sig_turns[-1] + "\n" + lam_text
     elif not (sig_turns and _lam_norm_full and _lam_norm_full == _norm(sig_turns[-1])):
         sig_turns.append(lam_text)
-    if sig_turns:
-        lam_has_signal = lam_has_signal or turn_has_signal(sig_turns[-1])
 else:
     _tail_norm_full = re.sub(r"\s+", " ", tx_turns[-1]).strip().lower() if tx_turns else ""
     sig_turns = list(tx_turns)
@@ -558,20 +606,58 @@ for _i, _t in enumerate(sig_turns):
 # under-count-over-over-count direction this file already takes everywhere else (see the floor own
 # streak comments below). This costs de-dup value only in the disk-only-spec case; the common case
 # (the spec posted as chat text, the primary path SKILL.md describes) is unaffected.
-sig_turns = sig_turns[(_sig_spec_at + 1):] if _sig_spec_at is not None else []
+# 0.68.7 amends that last sentence: the cost was not small (see below). With no spec turn found in
+# text NOR a checkpoint write, the silence still stays off, for the reason above.
+# 0.68.7: a spec written to the checkpoint starts the cycle too, when it is the later one. Until
+# 0.68.6 a session whose spec lived only in the checkpoint never had this silence, and the missing
+# close reminder came back on every turn while the run waited on the human (reported 2026-11-30).
+# In real turns the write belongs to the turn it sits in; read per record, the record before it.
+for _gpos, _rpos in tx_spec_writes:
+    _w = _gpos if tx_boundary_seen else _rpos - 1
+    if _sig_spec_at is None or _w >= _sig_spec_at:
+        _sig_spec_at = _w
+_sig_first = (_sig_spec_at + 1) if _sig_spec_at is not None else 0
+sig_turns = sig_turns[_sig_first:] if _sig_spec_at is not None else []
 
-# Silence fires ONLY when: a text-based goal-spec turn was actually found (see above), this turn
-# carries no signal, there was a prior turn in this cycle (sig_turns holds at least the current turn
-# plus one before it), and that prior turn ALSO carried no signal. The first parked turn after an
+# 0.68.7: which turns of the window are news. A completion-review attempt always is. A verdict is
+# news the first time the window quotes it, and again only when a source carrying it (a hand-back,
+# an external output) arrived after its previous quote. Until 0.68.6 a turn that quoted again the
+# hold it already reported counted as news, so an agent that repeated the hold on each turn of a
+# wait got the reminder on each turn (same report). Close to round_flags (the floor): a hold-only
+# turn forgets the breaks quoted before it, so a later break with the same text is news again; it
+# keeps the hold itself, which is what a wait quotes again.
+_sig_srcs = tx_sources_g if tx_boundary_seen else tx_sources
+def _news_flags(ts, first):
+    last, out, _brk = {}, [], set()
+    for k, t in enumerate(ts):
+        a = first + k
+        news = bool(re.search(cr_pat, t, re.I))
+        for _, v in turn_verdicts(t):
+            p0 = last.get(v)
+            if p0 is None or any(p0 < p <= a and v in [x for _, x in turn_verdicts(s)]
+                                 for p, s in _sig_srcs):
+                news = True
+            last[v] = a
+        _tv = turn_verdicts(t)
+        if _tv and not any(c == "break" for c, _ in _tv):
+            last = {v: q for v, q in last.items() if v not in _brk}
+        _brk |= {v for c, v in _tv if c == "break"}
+        out.append(news)
+    return out
+_sig_news = _news_flags(sig_turns, _sig_first)
+
+# Silence fires ONLY when: a goal-spec turn was actually found (in text or as a checkpoint write,
+# see above), this turn is not news, there was a prior turn in this cycle (sig_turns holds at least
+# the current turn plus one before it), and that prior turn was not news either. The first parked turn after an
 # active one (or the first turn of the cycle -- nothing before it) is always said; only the
 # consecutive repeats go quiet. Deliberately scoped to streak < 3 -- streak >= 3 is the floor own
 # territory, with its own already-correct silence below, which this must not duplicate or interact
 # with.
 general_silence = (
     _sig_spec_at is not None
-    and (not lam_has_signal)
     and len(sig_turns) >= 2
-    and (not turn_has_signal(sig_turns[-2]))
+    and (not _sig_news[-1])
+    and (not _sig_news[-2])
 )
 
 streak = 0

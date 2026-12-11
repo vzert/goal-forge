@@ -61,6 +61,7 @@ FLOOR_OPENERS = ("Piso de convergencia",   # the shipped opening
                                            # This is not a second supported message; nothing emits it.
 
 SPEC = "## Goal-spec\nObjective: whatever.\n"
+SPEC_CKPT = SPEC + "\n## Rounds\n- r1 hold\n\n## Next\n"
 V_BREAK_A = "[ADVERSARY-VERDICT: break ungrounded=1 unfalsified=0 incomplete=0 autonomy-violations=0 unsafe=0]"
 V_BREAK_B = "[ADVERSARY-VERDICT: break ungrounded=0 unfalsified=2 incomplete=0 autonomy-violations=0 unsafe=0]"
 V_BREAK_C = "[ADVERSARY-VERDICT: break ungrounded=0 unfalsified=0 incomplete=3 autonomy-violations=0 unsafe=0]"
@@ -791,6 +792,9 @@ CHECKPOINT_GOALSPEC_CASES = [
     # SPEAK, not go silent. The fix: when no text-based spec turn is found, general_silence is
     # unconditionally OFF (never silence), not "start at 0" — same fail-open, under-count-over-
     # over-count direction as the rest of this file.
+    # 0.68.7: the checkpoint Write itself now starts the window (turns-14..16 below), so this case
+    # speaks because the parked turn before the Write is outside the window, not because the
+    # silence is off.
     ("checkpoint-07-disk-only-spec-pre-existing-parked-turn-still-SPEAKS",
      [{"text": "an older parked turn, before the checkpoint even exists."},
       {"write": (".goalspec/checkpoint.md", SPEC)},
@@ -807,6 +811,14 @@ CHECKPOINT_GOALSPEC_CASES = [
                "content": "Error: denied by hook"}]},
       {"text": "still working on it."}],
      None),
+    # 0.68.7, read per record (no turn boundary in this file): the spec Write and its own text in
+    # ONE record make that record the spec turn, so the next record is the first parked turn and
+    # is said. A first draft took the record before the Write as the spec turn, counted "spec
+    # written." as a parked turn, and went silent here (goal-adversary, 0.68.7 round 1).
+    ("checkpoint-09-spec-write-and-text-in-one-record-first-parked-SPEAKS",
+     [{"write": (".goalspec/checkpoint-a1b2c3.md", SPEC), "text": "spec written."},
+      {"text": "waiting a"}],
+     "completion-review:absent"),
 ]
 
 
@@ -1220,6 +1232,63 @@ TURN_GROUP_CASES = [
     ("turns-08-control-single-record-turn-SPEAKS",
      [("prompt", "go"), ("text", SPEC), ("stop",), ("prompt", "next"), ("text", "a1")],
      "a1", "spoke"),
+    # 0.68.7: a run that waits on the human (reported 2026-11-30: the reviewer held, and the agent
+    # needed the human to run something it could not). Until 0.68.6 the missing-close reminder came
+    # back on every turn of the wait in two shapes; 11 and 14 are those shapes, each spoke on 0.68.6.
+    # 11: the agent quotes again, on each turn of the wait, the hold it already reported.
+    ("turns-11-requoted-hold-second-wait-SILENT",
+     [("prompt", "go"), ("text", SPEC), ("stop",), ("prompt", "a"), ("text", "ran it. " + V_HOLD),
+      ("stop",), ("prompt", "b"), ("text", "waiting on you. " + V_HOLD), ("stop",), ("prompt", "c"),
+      ("text", "still waiting. " + V_HOLD)],
+     "still waiting. " + V_HOLD, "silent"),
+    # Its controls: the first turn of the wait is still said (the turn before it carried the news),
+    ("turns-12-requoted-hold-first-wait-SPEAKS",
+     [("prompt", "go"), ("text", SPEC), ("stop",), ("prompt", "a"), ("text", "ran it. " + V_HOLD),
+      ("stop",), ("prompt", "b"), ("text", "waiting on you. " + V_HOLD)],
+     "waiting on you. " + V_HOLD, "spoke"),
+    # and the same verdict text is news again when a new hand-back carries it (a new round).
+    ("turns-13-same-hold-new-handback-SPEAKS",
+     [("prompt", "go"), ("text", SPEC), ("stop",), ("prompt", "a"), ("text", "ran it. " + V_HOLD),
+      ("stop",), ("prompt", "b"), ("text", "waiting on you. " + V_HOLD), ("stop",),
+      ("peer", "[Subagent hand-back] " + V_HOLD), ("text", "new round. " + V_HOLD)],
+     "new round. " + V_HOLD, "spoke"),
+    # 14: the spec lives only in the checkpoint, so until 0.68.6 the silence never started.
+    ("turns-14-checkpoint-spec-second-wait-SILENT",
+     [("prompt", "go"), ("write", SPEC), ("text", "spec written."), ("stop",), ("prompt", "a"),
+      ("text", "waiting a"), ("stop",), ("prompt", "b"), ("text", "waiting b")],
+     "waiting b", "silent"),
+    ("turns-15-checkpoint-spec-first-wait-SPEAKS",
+     [("prompt", "go"), ("write", SPEC), ("text", "spec written."), ("stop",), ("prompt", "a"),
+      ("text", "waiting a")],
+     "waiting a", "spoke"),
+    # Parked turns from BEFORE the checkpoint was written do not count as the prior parked turn
+    # (checkpoint-07, read in real turns).
+    ("turns-16-parked-before-checkpoint-spec-SPEAKS",
+     [("prompt", "go"), ("text", "older parked turn."), ("stop",), ("prompt", "x"),
+      ("text", "another older one."), ("stop",), ("prompt", "y"), ("write", SPEC), ("stop",),
+      ("prompt", "a"), ("text", "first wait")],
+     "first wait", "spoke"),
+    # 17: after a hold, a break with the same text as an earlier break is news again (the rule
+    # round_flags applies to the floor), so the parked turn right after it is said. Silent if the
+    # news rule never forgot the earlier break.
+    ("turns-17-break-again-after-hold-then-parked-SPEAKS",
+     [("prompt", "go"), ("text", SPEC), ("stop",), ("prompt", "a"), ("text", V_BREAK_A), ("stop",),
+      ("prompt", "b"), ("text", V_HOLD), ("stop",), ("prompt", "c"), ("text", V_BREAK_A), ("stop",),
+      ("prompt", "d"), ("text", "parked.")],
+     "parked.", "spoke"),
+    # 18: the agent rewrites the whole checkpoint on each turn of the wait, with the same spec block
+    # and a new Next section. The same spec again is not a new cycle.
+    ("turns-18-checkpoint-rewritten-same-spec-second-wait-SILENT",
+     [("prompt", "go"), ("write", SPEC_CKPT + "run it"), ("text", "spec written."), ("stop",),
+      ("prompt", "a"), ("write", SPEC_CKPT + "waiting a"), ("text", "waiting a"), ("stop",),
+      ("prompt", "b"), ("write", SPEC_CKPT + "waiting b"), ("text", "waiting b")],
+     "waiting b", "silent"),
+    # Its control: a rewrite that changes the spec block is a new spec, and is said.
+    ("turns-19-checkpoint-rewritten-new-spec-SPEAKS",
+     [("prompt", "go"), ("write", SPEC_CKPT + "run it"), ("text", "spec written."), ("stop",),
+      ("prompt", "a"), ("text", "waiting a"), ("stop",),
+      ("prompt", "b"), ("write", SPEC_CKPT.replace("whatever", "narrower") + "x"), ("text", "waiting b")],
+     "waiting b", "spoke"),
 ]
 
 
@@ -1239,6 +1308,13 @@ def turn_group_transcript(events, name):
                        "message": {"role": "user", "content": [{"type": "text", "text": ev[1]}]}}
             elif kind == "stop":
                 rec = {"type": "system", "subtype": "stop_hook_summary", "hookAdditionalContext": []}
+            elif kind == "write":
+                # 0.68.7: the spec written to this session's checkpoint, and its result.
+                fh.write(json.dumps({"type": "assistant", "message": {"content": [
+                    {"type": "tool_use", "name": "Write", "id": "tw-%d" % i,
+                     "input": {"file_path": ".goalspec/checkpoint-a1b2c3.md", "content": ev[1]}}]}}) + "\n")
+                rec = {"type": "user", "message": {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "tw-%d" % i, "content": "ok"}]}}
             elif kind == "tool":
                 fh.write(json.dumps({"type": "assistant", "message": {"content": [
                     {"type": "tool_use", "name": "Read", "id": "tu-%d" % i, "input": {}}]}}) + "\n")
@@ -1322,8 +1398,12 @@ def turn_group_suite(gate):
     out = []
     for name, events, lam, _ in TURN_GROUP_CASES:
         payload = {"last_assistant_message": lam, "transcript_path": turn_group_transcript(events, name)}
+        env = os.environ
+        if any(ev[0] == "write" for ev in events):
+            # the checkpoint spec is found through hooks/lib, as in run_checkpoint_goalspec
+            env = dict(os.environ, CLAUDE_PLUGIN_ROOT=os.path.join(REPO, "plugins", "goalspec"))
         res = subprocess.run([BASH, gate], input=json.dumps(payload), capture_output=True, text=True,
-                             env=os.environ).stdout.strip()
+                             env=env).stdout.strip()
         out.append((name, "silent" if not res else "spoke"))
     return out
 
