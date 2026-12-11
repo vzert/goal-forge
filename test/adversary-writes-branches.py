@@ -299,6 +299,11 @@ UNIT_CASES = [
     # An idle session whose directory mtime is old but whose findings file was rewritten recently:
     # kept (the newest mtime inside counts).
     ("33-idle-session-with-recent-file-kept", "kept"),
+    # 0.68.8: under umask 002, with no state directory yet and a group shared with others, the
+    # parents the run directory needs are created 0700, so the check does not refuse the chain the
+    # module just made. Until 0.68.7 they took the umask (0775) and were refused; on a host with
+    # umask 002 that is also why case 25 found no note.
+    ("61-umask-002-new-parents-private", "used|parents-private"),
 ]
 
 UNIT_SRC = r"""
@@ -463,6 +468,15 @@ elif case == "32":
     run_dir.stat = JunctionStat()
     got = run_dir.ensure("sess-abc", "suite")
     print("refused" if not got and not os.listdir(target) else "USED:%s" % got)
+elif case == "61":
+    os.umask(0o002)
+    os.environ["XDG_STATE_HOME"] = ""
+    run_dir._group_private = lambda gid: False
+    got = run_dir.ensure("sess-abc", "suite")
+    h = os.path.join(tmp, "home")
+    chain = [h, os.path.join(h, ".local"), os.path.join(h, ".local", "state")]
+    private = all(os.path.isdir(d) and os.stat(d).st_mode & 0o077 == 0 for d in chain)
+    print(("used" if got else "refused") + "|" + ("parents-private" if private else "parents-open"))
 elif case == "33":
     base = os.path.join(state, "goalspec")
     d = os.path.join(base, "run-idle")
@@ -487,6 +501,7 @@ POSIX_ONLY_UNIT = {
     "25": "group-writable bits",
     "26": "a sticky directory owned by another uid",
     "31": "a world-writable parent",
+    "61": "umask and group-writable bits",
 }
 
 
@@ -894,6 +909,7 @@ LIB_MUTATIONS = [
     ("failure not noted", '    note_failure(session_id, hook, why, repo)\n    return ""', '    return ""', "12"),
     ("group privacy not checked", "not st.st_mode & stat.S_IWGRP or _group_private(st.st_gid))",
      "True)", "25"),
+    ("missing parents take the umask", "    old = os.umask(0o077)", "    old = os.umask(os.umask(0))", "61"),
     ("sticky directory of any owner accepted", "            safe = owner_ok\n", "            safe = True\n", "26"),
     ("Windows branch dropped", '    if IS_WINDOWS:\n        return ""\n    if st.st_uid', '    if st.st_uid', "27"),
     ("refused directory routed around", "        why = check(p)\n        break",

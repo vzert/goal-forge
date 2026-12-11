@@ -204,10 +204,21 @@ def _note_bases(repo):
     return out
 
 
+def _makedirs_private(b):
+    """os.makedirs(b, 0o700) applies 0o700 to the last directory only: the parents it creates take
+    the umask, so under umask 002 they came out group-writable, and check_parent then refused the
+    very chain this module had just made (0.68.8). Missing parents are created 0o700 too."""
+    old = os.umask(0o077)
+    try:
+        os.makedirs(b, 0o700, exist_ok=True)
+    finally:
+        os.umask(old)
+
+
 def note_failure(session_id, hook, reason, repo=""):
     for b in _note_bases(repo):
         try:
-            os.makedirs(b, 0o700, exist_ok=True)
+            _makedirs_private(b)
             # Only where another account cannot plant or redirect the note: the same path check.
             if check_parent(b) or _redirected(b):
                 continue
@@ -237,7 +248,7 @@ def ensure(session_id, hook, repo=""):
             why = "%s is inside the repository under review (%s)" % (p, repo)
             break  # refused before anything is created there
         try:
-            os.makedirs(b, 0o700, exist_ok=True)
+            _makedirs_private(b)
             os.mkdir(p, 0o700)
         except FileExistsError:
             pass

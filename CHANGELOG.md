@@ -6,6 +6,22 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.68.8] - 2026-12-11
+
+### Fixed
+
+- **The run directory and its failure note no longer refuse a chain of directories goalspec just
+  created, on a host with umask 002.** `os.makedirs(path, 0o700)` applies `0o700` to the last
+  directory only; the parents it creates take the umask. Under umask 002 a missing
+  `~/.local/state` came out `0775`, and when the group is shared with other accounts
+  (`_group_private` false) the path check then refused it: no run directory, and no note saying
+  why. `hooks/lib/run_dir.py` now creates missing parents `0700` (umask `077` around `makedirs`,
+  restored after). Measured on the maintainer host (umask 0002): case 25 of
+  `test/adversary-writes-branches.py` returned `refused|no-note` there and passed in CI (umask
+  022); with this change it passes on both. New case `61-umask-002-new-parents-private` fails on
+  0.68.7 (`refused|parents-open`), and the suite's `--selftest` gains the mutation that restores
+  the umask behaviour.
+
 ## [0.68.7] - 2026-12-10
 
 ### Fixed
