@@ -6,6 +6,50 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.69.0] - Unreleased
+
+### Changed
+
+- **The skill loads a short page instead of the whole method.** `skills/goalspec/SKILL.md` went from
+  132,007 bytes to under 13,000. It holds the constitution, the loop, the six answers and the markers,
+  and sends the agent to one file per step (`steps/ask.md`, `execute.md`, `adversary.md`, `close.md`)
+  when it reaches that step. All five together are about 46 KB, so a full run that opens every one reads
+  about a third of the old text. The measurements and incidents behind each rule left the runtime text;
+  they stay in this file, in `references/` and in git (`0.68.8`). A separate agent listed 275 rules in
+  the old text and looked for each in the new one: 245 kept, 25 weakened, 5 missing; those that could
+  change what an agent does were put back.
+- **Ten hooks leave before python starts when they certainly have nothing to say**
+  (`hooks/lib/fast_exit.sh`). Measured on one Linux host, the three hooks of one Bash call started
+  together as the harness does, 40 real transcripts per group, median: 122 ms to 23 ms in a session that
+  never entered goalspec; 215 ms to 178 ms in one that did, where the transcript still has to be read.
+  On any doubt the filter runs the python as before. Old and new hooks gave the same answer on 5,400
+  payloads over real transcripts cut at random points, apart from the section names below.
+- Nine hooks start python with `-I -S -X utf8`: less to load, and a `json.py` or `re.py` in the project
+  directory can no longer replace the standard module and silence the hook. Needs Python 3.7.
+- Hook messages that cited a section of `SKILL.md` now name the step file that holds it.
+
+### Added
+
+- **A rule for outsized targets ("make it 100x faster").** It is a question to ask once before choosing
+  an approach, never the pass bar; the gain reported is the one measured. We found no controlled study
+  of extreme against ordinary targets for a model, and published work shows that hard targets with a
+  weak check invite cheating, so it applies only when the user sets the target, or to an optimization
+  with a baseline and a check the agent cannot edit.
+- Headless runs: not being able to ask for ratification no longer reads as a reason to stop. The first
+  version of the new text did that in a test session, which closed with no adversary.
+- `test/fast-exit-branches.py`, and checks that `SKILL.md` names every step file and stays under 20,000
+  bytes.
+
+### Known limits
+
+- A hook that starts still costs a bash start (6 ms here). Claude Code documents two ways to start no
+  process at all, and neither is used because each gives up a protection: hooks declared in a skill's
+  frontmatter are removed on `/clear` and `/resume`, so a resumed session would lose the brakes; and the
+  `if` field of a hook matches subcommands only, best-effort, so it would miss a terminal command
+  inside `ssh` or `bash -c`. Read in the documentation, not tried.
+- Behaviour was compared on very few headless sessions (one or two per variant), none interactive and
+  none after a compaction. The new filter has not run on macOS or Windows yet: CI does that on push.
+
 ## [0.68.8] - 2026-12-11
 
 ### Fixed

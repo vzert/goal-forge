@@ -198,7 +198,8 @@ def main():
                 failed.append("%s: the UTF-8 line is not in the hook (suite drifted from the code)" % hook)
                 continue
             with open(f, "w", encoding="utf-8") as fh:
-                fh.write(s.replace(UTF8_LINE, "", 1))
+                # 0.69.0: some hooks also pass -I -S -X utf8, which forces UTF-8 by itself.
+                fh.write(s.replace(UTF8_LINE, "", 1).replace(" -I -S -X utf8 ", " "))
             rows = [(n, w, g) for (n, w, g), c in zip(suite(mp), CASES) if c[3] == hook]
             caught = [n for n, w, g in rows if g != w and g != "skipped"]
             skipped = [n for n, w, g in rows if g == "skipped"]

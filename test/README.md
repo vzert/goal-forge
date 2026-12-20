@@ -1,6 +1,6 @@
 # test/
 
-**Twenty-one** mechanical suites (one per `*-branches.py` in this directory — keep this count in step when
+**Twenty-two** mechanical suites (one per `*-branches.py` in this directory — keep this count in step when
 you add one), plus `claim-surface-carriers.py` (a rule-carrier check, not a branch suite),
 `manifest-checks.py` (manifest and wiring checks), and one check by hand.
 
@@ -1492,3 +1492,18 @@ nothing — the child read the file before writing and refused on its own judgme
 never have fired. A test that passes because the model happened to be prudent is not a test of the
 gate. Three observations, not a guarantee, and nothing here exercises two genuinely concurrent
 sessions — still open.
+
+## `fast-exit-branches.py` — leave before python starts, never when the hook would speak (0.69.0)
+
+`hooks/lib/fast_exit.sh` lets ten hooks exit from bash when a condition they need in order to speak is
+certainly absent. Each case runs the hook with the filter and from a copy of the plugin without it,
+in compact and in spaced JSON, and requires the same answer. `SPEAKS` cases also require that answer
+to be non-empty; `FAST` cases require that python did not start (not checked on Windows). It does not
+cover a way to speak added to a hook later: add it to the filter and a case here. `--selftest` breaks
+the filter ten ways and requires a case to notice; one more mutation, a grep error read as "absent",
+is printed as `NOT NOTICED` on purpose, because an unreadable transcript is rejected before grep runs.
+
+```
+python3 test/fast-exit-branches.py
+python3 test/fast-exit-branches.py --selftest
+```

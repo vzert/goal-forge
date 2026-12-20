@@ -41,7 +41,7 @@ time only carried the aspirational phrase "turn this on your own instruments too
 ## The mechanical questions (the fix)
 
 The phrase was not enough — instance 5 happened with the phrase already shipped. What works is
-the **instrument-consumer trace + rule-surface enumeration** (fourth derived pattern in SKILL.md),
+the **instrument-consumer trace + rule-surface enumeration** (`skills/goalspec/steps/execute.md`),
 which fires **only when a change adds or modifies an instrument or a written rule**:
 
 - **Who consumes what this instrument emits?** Name the reader — code path, gate, or agent — and

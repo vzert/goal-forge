@@ -328,7 +328,7 @@ Rounds):
 
 **This is the checkpoint-shaped case of a broader rule.** What an adversary may *count* is bounded
 by the **claim surface** — the artifacts the spec's success criteria are checked against — declared
-in `skills/goalspec/SKILL.md` step 6 (first bullet), which owns it; this section owns only the
+in step 6 (`skills/goalspec/SKILL.md` step 6, whose full rules are `steps/adversary.md`, "The claim surface"), which owns it; this section owns only the
 per-section standing *inside this file*. The two agree by construction: sections 1 and 2 are on the
 claim surface whenever the payload points here, and Rounds and Next never are. Where they appear to
 differ, the claim surface decides what **counts** and this section decides what the sections **mean**.
@@ -381,7 +381,7 @@ copy. Relaying the facts through your own prose gives every fact two homes (your
 worker's brief) and they diverge round by round. Alongside the pointer, each brief still needs
 its own objective, output format, tool guidance, and boundaries; without those, independent
 workers duplicate each other's work. The spawn itself names the worker's `model` and `effort` by
-its task (SKILL.md, "Subagent model by task"), never the tier it would inherit.
+its task (`steps/execute.md`, "Subagent model by task"), never the tier it would inherit.
 
 ## Two adjacent practices, and exactly what is *not* covered
 

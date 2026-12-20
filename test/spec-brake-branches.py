@@ -393,6 +393,8 @@ SHOW_CASES = [
     ("s2-edit-new-string-shown", lambda: post_write([LOAD], "s2", tool="Edit"), "shown-cut"),
     ("s3-checkpoint-without-spec-silent", lambda: post_write([LOAD], "s3", body="# notes\n"), "silent"),
     ("s4-other-file-silent", lambda: post_write([LOAD], "s4", path="docs/plan.md"), "silent"),
+    # Names a checkpoint but is not one: lib/fast_exit.sh lets it through, so the path filter decides.
+    ("s4b-lookalike-file-silent", lambda: post_write([LOAD], "s4b", path="docs/checkpoint-notes.md"), "silent"),
     ("s5-visible-spec-already-silent", lambda: post_write([LOAD, {"text": SPEC}], "s5"), "silent"),
     ("s6-subagent-silent", lambda: post_write([LOAD], "s6", agent_id="a1"), "silent"),
     ("s7-pretooluse-silent", lambda: post_write([LOAD], "s7", event="PreToolUse"), "silent"),

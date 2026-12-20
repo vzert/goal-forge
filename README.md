@@ -548,6 +548,7 @@ goal-forge/
     .claude-plugin/plugin.json
     skills/goalspec/SKILL.md              # /goalspec — the main entry point: constitution +
                                           #   6-question scaffold + clarify + red-team + runbook
+    skills/goalspec/steps/*.md            # the full rules of each step, read when the loop reaches it (0.69.0)
     skills/adversary/SKILL.md             # /goalspec:adversary — standalone one-round adversary
                                           #   verification, without the full loop or the gate
     skills/interview/SKILL.md             # /goalspec:interview — frontier-round interview that
