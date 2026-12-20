@@ -12,7 +12,7 @@ A run ends in one of three ways: a completion-review, a waiver, or a stop with n
 Exactly one, alone on its line, undecorated, after the verdict it rests on is quoted in your visible text:
 
 - `[COMPLETION-REVIEW: adversary <details>]` — the latest verdict is `hold`. In the details:
-  - `model=different (<its reported id>)` only with a real id different from yours, taken from its `[ADVERSARY-MODEL: …]` line, never from your spawn parameter. `UNKNOWN` → `model=same`. If the CLI's own banner named the model, the hook prints that line with the id: use it.
+  - `model=different (<its reported id>)` only with a real id different from yours, taken from its `[ADVERSARY-MODEL: …]` line, never from your spawn parameter. `UNKNOWN` → `model=same`; if you believe the difference is real anyway, say so in prose beside the marker, never in the field. If the CLI's own banner named the model, the hook prints that line with the id: use it.
   - `backends=both`, `backends=subagent-only` or (only when no subagent could run) `backends=external-only`: what really ran. `both` means both verified the same tree and neither is still running. The external partner was owed and did not run → say so and why. No hook checks this field.
 - `[COMPLETION-REVIEW: none reason=<≥20 chars>]` — the exception, not a low-stakes shortcut: no round could run (say which: no spawn, refused, no backend), or nothing was executed because the human stopped at ratification. "Low stakes" is not a reason, and neither is waiting for an approval: an audit, a plan or a recommendation is an outcome, and it goes to the adversary. Rejected over an unresolved `break`.
 

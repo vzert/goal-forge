@@ -17,7 +17,7 @@
 | **Judgment** — classify a finding, weigh evidence, review code, draft a section | `sonnet` | `high` |
 | **Your own tier** — only when a cheaper one would err in a way your re-derivation would not catch | yours, passed **explicitly**, with the reason in one line | your call |
 
-- This skill authorizes passing `effort`. "It needs judgment" is not a reason for your own tier: that is the `sonnet` row.
+- Pass the `effort` of its row with the `model` on every spawn; this skill authorizes it. "It needs judgment" is not a reason for your own tier: that is the `sonnet` row.
 - `hooks/precheck-subagent-model.sh` denies once per session the first spawn with no `model` (and, separately, the first such `goal-adversary` spawn). Relaunch everything it denied with a `model`. A `fork` is denied once even with one, because it always runs on your model and context: use a fresh subagent unless the task needs your context.
 - The `goal-adversary` is not in this table: it goes up or across a tier (`steps/adversary.md`).
 
