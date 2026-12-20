@@ -76,6 +76,10 @@
 
 INPUT=$(cat)
 
+# Nothing to say in most calls: leave before python starts (lib/fast_exit.sh; on any doubt, go on).
+. "${0%/*}/lib/fast_exit.sh" 2>/dev/null
+gs_payload_without_checkpoint 2>/dev/null && exit 0
+
 # Portable interpreter resolver — same as every other hook in this plugin.
 PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || echo python3)
 # Claude Code writes the payload as UTF-8, but on Windows python reads stdin, prints and open()s
@@ -83,7 +87,7 @@ PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || echo pyt
 # and a file with an accent was misread or rewritten (p-ee6150b00b). Force UTF-8 for every python.
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 
-RESULT=$(printf '%s' "$INPUT" | "$PY" -c '
+RESULT=$(printf '%s' "$INPUT" | "$PY" -I -S -X utf8 -c '
 import json, os, re, sys
 
 def allow():

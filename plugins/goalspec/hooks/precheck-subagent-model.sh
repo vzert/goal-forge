@@ -129,20 +129,20 @@ if not entered or bounced:
 if kind == "adversary":
     reason = ("goalspec: this goal-adversary spawn carries no `model`, so unless its agent type pins "
               "one it runs on YOUR model, and the verification loses its model-independence lever "
-              "(SKILL.md step 6, \"Different model on every run\"). Relaunch it with a `model` "
+              "(steps/adversary.md, \"Different model on every run\"). Relaunch it with a `model` "
               "override on a different tier: above Sonnet-class -> model: sonnet; Sonnet-class or "
               "below -> model: opus. Then check its [ADVERSARY-MODEL: ...] self-report, not the "
               "parameter. This is denied once per session; a second model-less adversary spawn passes "
               "(then close with model=same).")
 elif kind == "fork":
     reason = ("goalspec: a fork always runs on YOUR model and context, whatever `model` you pass, so "
-              "it never follows SKILL.md \"Subagent model by task\". Unless this task needs your full "
+              "it never follows steps/execute.md, \"Subagent model by task\". Unless this task needs your full "
               "context, relaunch it as a subagent with a fresh brief: subagent_type goalspec:explorer "
               "(read-only by instruction, haiku pinned) for locate / enumerate / read and summarize; or a type with "
               "model: sonnet, effort: high for judgment. Denied once per session: the next fork passes.")
 else:
     reason = ("goalspec: this subagent spawn carries no `model`, so unless its agent type pins one it "
-              "runs on your own model, whatever its task. Choose the tier by the task (SKILL.md, "
+              "runs on your own model, whatever its task. Choose the tier by the task (steps/execute.md, "
               "\"Subagent model by task\") and relaunch, the same prompt, with `model` and `effort`: "
               "locate / enumerate / read and summarize / extract -> subagent_type goalspec:explorer (haiku "
               "pinned) or model: haiku, effort: medium; "

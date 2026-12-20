@@ -28,10 +28,7 @@ in each docstring which direction is safe) — this module only ever reports wha
 import json
 import os
 import re
-import shlex
 import stat
-import subprocess
-import tempfile
 
 # --- content exemption ---------------------------------------------------------------------------
 # Paths considered low-blast-radius regardless of which terminal command touches them — a
@@ -144,6 +141,7 @@ def _temp_roots():
     """Real temp roots: a sticky dir like /tmp, or macOS's per-user T (/private/var/folders/../T,
     this user's, 0700). Any other TMPDIR is not a root, however it is owned (codex, 0.55.0: first
     TMPDIR=/private, then a user-owned 0700 dir, made name.ABCDEF under it pass)."""
+    import tempfile  # here, not at the top: most hook runs never need it
     roots = set()
     for r in (tempfile.gettempdir(), "/tmp"):
         real = os.path.realpath(r)
@@ -186,6 +184,7 @@ def _in_own_mktemp(path, roots, seen):
 def is_temp_cleanup(command, seen=None):
     """True only for the canonical own-temp-dir delete described above. `seen` is the set from
     seen_temp_names(); None (no transcript) means no exemption."""
+    import shlex  # here, not at the top: most hook runs never need it
     if not command or not seen or _TEMP_CLEANUP_SHELL.search(command.strip()):
         return False
     try:
@@ -275,6 +274,7 @@ def classify(command, seen=None):
 
 
 def _run(args, cwd):
+    import subprocess  # here, not at the top: most hook runs never need it
     try:
         out = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=5)
         if out.returncode != 0:

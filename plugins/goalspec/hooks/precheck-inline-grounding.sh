@@ -33,6 +33,10 @@
 
 INPUT=$(cat)
 
+# Nothing to say in most calls: leave before python starts (lib/fast_exit.sh; on any doubt, go on).
+. "${0%/*}/lib/fast_exit.sh" 2>/dev/null
+gs_never_entered 2>/dev/null && exit 0
+
 [ "${GOAL_GROUNDING_CHECK:-}" = "0" ] && exit 0
 
 PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || echo python3)
@@ -42,7 +46,7 @@ PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || echo pyt
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 
 RESULT=$(printf '%s' "$INPUT" | LIBDIR="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib" \
-    MAXR="${GOAL_GROUNDING_INLINE_MAX:-15}" "$PY" -c '
+    MAXR="${GOAL_GROUNDING_INLINE_MAX:-15}" "$PY" -I -S -X utf8 -c '
 import json, os, sys
 
 libdir = os.environ.get("LIBDIR", "")
@@ -142,7 +146,7 @@ reason = ("goalspec: broad grounding in your own context -- %d inline reading ca
           "Hand the rest to a subagent now, asking for a synthesis with citations, not file dumps: "
           "subagent_type goalspec:explorer (read-only by instruction, haiku pinned) for locate / enumerate / read "
           "and summarize; or a type with model: sonnet, effort: high for judgment-heavy work "
-          "(SKILL.md, \"Subagent model by task\"). Several independent questions -> several "
+          "(steps/execute.md, \"Subagent model by task\"). Several independent questions -> several "
           "explorers in one message. If what is left is genuinely a couple of targeted reads, retry "
           "this call: this is denied once per session (every parallel read in this one message is "
           "denied together).") % count

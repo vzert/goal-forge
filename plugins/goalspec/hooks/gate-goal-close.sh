@@ -127,6 +127,10 @@
 
 INPUT=$(cat)
 
+# Nothing to say in most calls: leave before python starts (lib/fast_exit.sh; on any doubt, go on).
+. "${0%/*}/lib/fast_exit.sh" 2>/dev/null
+gs_no_spec_nor_entry 2>/dev/null && exit 0
+
 # Portable interpreter: python3 on macOS/Linux, python on Windows (Git Bash + python.org). python3 is
 # resolved first, so Mac/Linux never fall back to a possible python2; if neither exists the invocation
 # just fails and the hook degrades fail-open (empty RESULT -> exit 0).

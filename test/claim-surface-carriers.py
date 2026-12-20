@@ -83,6 +83,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 P = os.path.join(REPO, "plugins", "goalspec")
 
 SKILL = os.path.join(P, "skills", "goalspec", "SKILL.md")
+# 0.69.0: the skill is a short page plus one file per step, read at that step. A rule may live in any
+# of them, so "skill" below is all of them joined; step_files() fails if SKILL.md stops naming one.
+STEPS = tuple(os.path.join(P, "skills", "goalspec", "steps", n + ".md")
+              for n in ("ask", "execute", "adversary", "close"))
 AGENT = os.path.join(P, "agents", "goal-adversary.md")
 EXTERNAL = os.path.join(P, "hooks", "external-adversary.sh")
 
@@ -160,7 +164,9 @@ def main():
         current.append(needle)
         return needle not in text
 
-    skill_raw, agent_raw, external, durable_raw = read(SKILL), read(AGENT), read(EXTERNAL), read(DURABLE)
+    agent_raw, external, durable_raw = read(AGENT), read(EXTERNAL), read(DURABLE)
+    core = prose(read(SKILL))
+    skill_raw = "\n".join(read(p) for p in (SKILL,) + STEPS)
     skill, agent, durable = prose(skill_raw), prose(agent_raw), prose(durable_raw)
     setup_raw = read(os.path.join(P, "references", "external-adversary-setup.md"))
     adapt_raw = read(os.path.join(P, "references", "adaptation-guide.md"))
@@ -257,8 +263,15 @@ def main():
     gate_absent = context(emit("gate-goal-close.sh", {"last_assistant_message": spec,
                                "transcript_path": jsonl("gate-absent", [spec])})[0])
 
+    # --- 0. The short page names every step file, and stays short (0.69.0) -------------------
+    for _p in STEPS:
+        _n = os.path.basename(_p)
+        check("steps:core-names-" + _n, "`steps/" + _n + "`" in core)
+    check("steps:core-size", len(core.encode("utf-8")) <= 20000, "%d bytes" % len(core.encode("utf-8")))
+
     # --- 1. The owner carries the rule and both guards -------------------------------------
-    check("skill:rule-present", "claim surface" in skill)
+    check("skill:rule-present", "claim surface" in core
+          and "What is under attack is the set of artifacts" in skill)
     check("skill:bound-to-success-criteria",
           "success criteria are checked against" in skill)
     check("skill:off-surface-is-a-note-not-a-claim",
@@ -938,10 +951,12 @@ def main():
 #                                      -> every negative check must FAIL under some PLANT(X)
 # Then every label must be accounted for: proven positive, proven negative, a declared comment
 # carrier, or one of NO_COMMENT_FORM below. An unclassified label fails the selftest.
-EXPECTED_CHECKS = 298  # the count the selftest proves; a deleted check must not pass silently
+EXPECTED_CHECKS = 303  # the count the selftest proves; a deleted check must not pass silently
 
 CARRIER_FILES = (
-    "plugins/goalspec/skills/goalspec/SKILL.md", "plugins/goalspec/skills/adversary/SKILL.md",
+    "plugins/goalspec/skills/goalspec/SKILL.md", "plugins/goalspec/skills/goalspec/steps/ask.md",
+    "plugins/goalspec/skills/goalspec/steps/execute.md", "plugins/goalspec/skills/goalspec/steps/adversary.md",
+    "plugins/goalspec/skills/goalspec/steps/close.md", "plugins/goalspec/skills/adversary/SKILL.md",
     "plugins/goalspec/agents/goal-adversary.md", "plugins/goalspec/references/durable-artifact.md",
     "plugins/goalspec/references/external-adversary-setup.md",
     "plugins/goalspec/references/adaptation-guide.md", "plugins/goalspec/references/plain-close.md",
@@ -954,6 +969,7 @@ CARRIER_FILES = (
 
 # Labels for which "the phrase lives only in a comment" has no form to test, with the reason.
 NO_COMMENT_FORM = {
+    "steps:core-size": "structural: measures the length of the short page; there is no phrase",
     "external:bash-n-parses": "structural: asserts the hook parses; there is no phrase",
     "example-config:backend-is-not-a-ceiling": "JSON has no comment syntax; its _comment keys are its documentation",
     "example-config:external-adds": "JSON has no comment syntax; its _comment keys are its documentation",

@@ -68,6 +68,10 @@
 
 INPUT=$(cat)
 
+# Nothing to say in most calls: leave before python starts (lib/fast_exit.sh; on any doubt, go on).
+. "${0%/*}/lib/fast_exit.sh" 2>/dev/null
+gs_no_own_checkpoint 2>/dev/null && exit 0
+
 # Portable interpreter resolver — same as every other hook in this plugin.
 PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || echo python3)
 # Claude Code writes the payload as UTF-8, but on Windows python reads stdin, prints and open()s
@@ -75,7 +79,7 @@ PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || echo pyt
 # and a file with an accent was misread or rewritten (p-ee6150b00b). Force UTF-8 for every python.
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 
-RESULT=$(printf '%s' "$INPUT" | "$PY" -c '
+RESULT=$(printf '%s' "$INPUT" | "$PY" -I -S -X utf8 -c '
 import json, sys, os, re
 
 def silent():
@@ -257,7 +261,7 @@ msg = (
     "count here, because it verifies the outcome rather than splitting the work. If those entities are independent "
     "(SKILL.md coverage-floor: decide at enumeration time, not at close), consider one subagent per "
     "entity instead of working through them serially in this context, each spawn naming its model "
-    "and effort by task (SKILL.md, \"Subagent model by task\"). This is a structural proxy, "
+    "and effort by task (steps/execute.md, \"Subagent model by task\"). This is a structural proxy, "
     "not proof of independence — the table can also enumerate something other than decomposable "
     "execution entities (e.g. rule carriers); ignore this if that is the case here. This session "
     "wrote that file itself, so it is not a leftover from an earlier run — a foreign or abandoned "

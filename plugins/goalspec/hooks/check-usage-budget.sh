@@ -37,6 +37,10 @@
 
 INPUT=$(cat)
 
+# Nothing to say in most calls: leave before python starts (lib/fast_exit.sh; on any doubt, go on).
+. "${0%/*}/lib/fast_exit.sh" 2>/dev/null
+gs_no_spec_nor_entry 2>/dev/null && exit 0
+
 # Portable interpreter: python3 (macOS/Linux) then python (Windows / Git Bash) — same resolver every
 # other hook in this plugin uses. Fail-open if neither resolves cleanly.
 PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || echo python3)

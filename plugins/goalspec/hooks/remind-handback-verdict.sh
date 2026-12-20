@@ -70,7 +70,7 @@ PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || echo pyt
 # and a file with an accent was misread or rewritten (p-ee6150b00b). Force UTF-8 for every python.
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 
-printf '%s' "$INPUT" | MODE="$MODE" LIBDIR="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib" "$PY" -c '
+printf '%s' "$INPUT" | MODE="$MODE" LIBDIR="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib" "$PY" -I -S -X utf8 -c '
 import json, os, re, sys, datetime
 
 libdir = os.environ.get("LIBDIR", "")

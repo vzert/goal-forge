@@ -240,10 +240,21 @@ check("plugin name is still 'goalspec'", plugin.get("name") == "goalspec",
       "renaming forces every installed user through a manual migration")
 
 # --- 2. Frontmatter is real YAML, with a usable name and description ---------------------------
+# 0.69.0: skills/goalspec/steps/*.md are pages SKILL.md sends the agent to, not skills: they carry no
+# frontmatter, but each must be named in SKILL.md, and each one SKILL.md names must exist.
+STEPS_DIR = os.path.join(PLUGIN, "skills", "goalspec", "steps")
+with open(os.path.join(PLUGIN, "skills", "goalspec", "SKILL.md"), encoding="utf-8") as fh:
+    _named = set(re.findall(r"`steps/([a-z-]+\.md)`", fh.read()))
+_there = set(f for f in os.listdir(STEPS_DIR) if f.endswith(".md")) if os.path.isdir(STEPS_DIR) else set()
+check("the step files SKILL.md names are the ones in steps/", _named and _named == _there,
+      "named %s, present %s" % (sorted(_named), sorted(_there)))
+
 FRONTMATTER_FILES = []
 for sub in ("skills", "agents"):
     base = os.path.join(PLUGIN, sub)
     for root, _dirs, files in os.walk(base):
+        if os.path.realpath(root) == os.path.realpath(STEPS_DIR):
+            continue
         for f in files:
             if f.endswith(".md"):
                 FRONTMATTER_FILES.append(os.path.join(root, f))

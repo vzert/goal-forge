@@ -1,6 +1,6 @@
 # The plain-language close — why it exists, and what it is not
 
-Companion to the `## The plain-language close` section of `SKILL.md`. That section is the rule;
+Companion to the `## The plain-language close` section of `skills/goalspec/steps/close.md` (in `SKILL.md` until 0.69.0). That section is the rule;
 this is the evidence and the boundary.
 
 ## The two sessions that produced it (both audited 2026-08-09, both real)
@@ -162,7 +162,12 @@ that reopens the close on click). A better-looking close that is still buried is
 - **Nothing enforces it.** No hook checks for the block. It is prose discipline, like most of this
   skill — a gate that greps for the headings or the tables would be gameable in exactly the way the audited
   markers already were, which is the failure this rule exists to undo.
-- **Compaction survival: now measured, and the margin is the thing to watch.** Auto-compaction
+- **Compaction survival since 0.69.0.** The close moved to `steps/close.md`, and what must survive is
+  the short page that sends the agent there. `SKILL.md` is under 13,000 bytes: it fits the window of
+  about 5,000 tokens at any ratio above 2.6 bytes per token (not measured with a tokenizer). That the
+  agent opens the step file after a compaction has not been observed yet. The figures below describe
+  the file as it was until 0.68.8.
+- **Compaction survival until 0.68.8: measured, and the margin was the thing to watch.** Auto-compaction
   retains roughly the first 5,000 tokens of the skill, and this rule must survive it because closes
   happen late in long sessions. The section sits early in `SKILL.md` — before the loop, the clarify
   step and every reference — which is why it was placed there. Until v0.39.0 that was an intention
