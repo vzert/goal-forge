@@ -6,6 +6,22 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.71.0] - 2026-12-21
+
+### Changed
+
+- **Fewer stops for questions.** In 30 days of one user's goalspec sessions (133 runs that closed with a
+  review), the first question of a run was answered in 1.3 minutes, but the later ones added a median
+  of 16 minutes per run, and in only 28 of 400 was a subagent working meanwhile. Two rules in `steps/ask.md`:
+  - the ratification call also carries the decisions the agent can already foresee (up to 4 questions in all);
+  - before opening a question mid-run, the agent starts the work that is reversible and does not depend on
+    the answer. The old text said "say so and continue", which cannot be done: `AskUserQuestion` stops the
+    agent until the human replies. A decision that blocks everything left is still asked when it is found,
+    and none is asked later than the ending.
+  Seen in short scripted sessions (Opus 5.5, one small task): one stop per run in 3 of 3 with the new text, two
+  or three in 4 of 4 with 0.70.0. Not seen in any trial: an agent launching work before a mid-run question.
+  `SKILL.md` step 5 now points to that rule; that line was added after the trials.
+
 ## [0.70.0] - 2026-12-20
 
 ### Changed
