@@ -285,20 +285,20 @@ compacts a little before that size.
 
 **What a run needs to go through it:** its goal-spec and state in the session's checkpoint file. After a compaction a
 hook sends the agent back to that file and to the step it was at. A goal-spec that exists only as text in the
-conversation has no such copy, and the hook says nothing.
+conversation has no such copy, and the hook cannot point to it.
 
-What was seen, in scripted audits with planted faults (one user's machine, Opus 5.5, 2 or 3 sessions per row):
+What was seen, in scripted audits with planted faults (one user's machine, Opus 5.5, 12 sessions in all):
 
 | Task | Window | Cost | Compactions | Faults found |
 |---|---|---|---|---|
-| 28 files, up to 530k tokens | off | $6.76, $6.96 | 0 | all |
+| 28 files, up to 538k tokens | off | $6.76, $6.96 | 0 | all |
 | 28 files | 300k | $6.36, $6.42 | 2 each | all |
-| 10 files, up to 215k tokens | off | $2.34 to $2.83 | 0 | all |
-| 10 files | 100k | $3.94 to $5.11 | 5 to 7 | all |
+| 10 files, up to 218k tokens | off | $2.34 to $2.83 | 0 | all |
+| 10 files | 100k | $3.39 to $5.11 | 5 to 7 | all |
 
 So a window near 300k saved a little on a long task, and one far below what the task needs cost more. Longer runs should
 save more, but that is a cost model over past runs, not a test. At the 100k window the agent reread its checkpoint after 16
-of 18 compactions with the hook, and after 2 of 10 without it; the faults found were the same.
+of 18 compactions with the hook, and after 4 of 10 without it; the faults found were the same.
 
 ### Quick enable — hand these prompts to your own agent
 

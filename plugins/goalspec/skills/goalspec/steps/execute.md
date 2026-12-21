@@ -55,7 +55,7 @@ Every call you make rereads everything already in your context, so what you let 
 - **Long output goes to a file**, and you read the part you need: a test log, a diff, a listing, a query result. Exception: the external partner's output, which you read whole.
 - Don't read again what has not changed. To check your own edit, look at the lines, not the file.
 - Bulk reading goes to a subagent that returns the conclusion (see above).
-- **Keep the checkpoint current**, so the conversation can be compacted at any point with nothing lost. After a compaction, read it, and the file of the step you are at, before you go on.
+- **On a run long enough to be compacted, keep the goal-spec and the state in the checkpoint, and keep it current**: what is only in the conversation can be lost in the summary. After a compaction, read it, and the file of the step you are at, before you go on.
 
 ## Checkpoint (long or multi-round runs)
 
