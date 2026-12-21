@@ -6,6 +6,19 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.71.1] - 2026-12-21
+
+### Fixed
+
+- **Two crafted transcript shapes that silenced a brake in 0.70.0** (found by the goal-adversary on that
+  release; none seen in a real transcript). A tab around a JSON colon, and the long s or a dotless i
+  written as a `\u017f` or `\u0131` escape, now count as doubt in `hooks/lib/fast_exit.sh`, so python runs.
+
+### Documentation
+
+- The mark 0.70.0 leaves in the session's run directory holds up to 300 bytes of the transcript's last
+  line, to recognize it on the next call. The directory is private (0700) and removed at SessionEnd.
+
 ## [0.71.0] - 2026-12-21
 
 ### Changed

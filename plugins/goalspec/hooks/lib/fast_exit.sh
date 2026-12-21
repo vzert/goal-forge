@@ -38,21 +38,25 @@ gs_transcript() {
 }
 
 # gs_absent <ERE>: 0 only when grep read the whole transcript and found no match (exit status 1).
-# A \u0020-\u007f escape could spell any of the words looked for, so it counts as a match.
+# An escape that could spell a letter of the words looked for (GS_ESCAPED) counts as a match.
 gs_absent() {
   gs_transcript || return 1
-  LC_ALL=C grep -aqiE -e "$1" -e '\\u00[2-7][0-9a-f]' -- "$GS_TP" 2>/dev/null
+  LC_ALL=C grep -aqiE -e "$1" -e "$GS_ESCAPED" -- "$GS_TP" 2>/dev/null
   [ $? -eq 1 ]
 }
 
+# Escapes that could spell a letter: \u0020-\u007f, and the three that python's re.I takes for i or s
+# (U+0130, U+0131, U+017F).
+GS_ESCAPED='\\u(00[2-7][0-9a-f]|013[01]|017f)'
+# JSON allows any blank around the colon, so the shapes below use [[:space:]]*.
 # The raw-JSON shapes of terminal_actions' goalspec_entry: the typed command tag, the Skill call.
-GS_ENTRY='command-name[^ ]{0,16}goalspec|"skill" *: *"[^"]*goalspec'
-GS_INTERVIEW='command-name[^ ]{0,16}goalspec:interview|"skill" *: *"[^"]*interview'
+GS_ENTRY='command-name[^ ]{0,16}goalspec|"skill"[[:space:]]*:[[:space:]]*"[^"]*goalspec'
+GS_INTERVIEW='command-name[^ ]{0,16}goalspec:interview|"skill"[[:space:]]*:[[:space:]]*"[^"]*interview'
 # GOAL_SPEC_RE inside a JSON string: '#', any whitespace (raw, \n, \u00a0), 'Goal-spec'. python's re.I
 # also takes the two-byte long s (U+017F) for the s.
 GS_HEADING='#([^A-Za-z0-9]|\\[a-z]|\\u[0-9a-f]{4})*goal-(s|..)pec'
 # A Write or Edit of a .goalspec checkpoint.
-GS_CHECKPOINT_WRITE='"file_path" *: *"[^"]*goalspec[^"]*checkpoint'
+GS_CHECKPOINT_WRITE='"file_path"[[:space:]]*:[[:space:]]*"[^"]*goalspec[^"]*checkpoint'
 
 gs_never_entered()     { gs_absent "$GS_ENTRY"; }
 gs_no_interview()      { gs_absent "$GS_INTERVIEW"; }
@@ -62,7 +66,7 @@ gs_no_session_name()   { gs_absent 'session[^A-Za-z0-9]{1,8}name'; }
 # No spec heading and no entry, in the transcript or in the payload (last_assistant_message).
 gs_no_spec_nor_entry() {
   gs_absent "$GS_HEADING|$GS_ENTRY" || return 1
-  printf '%s' "$INPUT" | LC_ALL=C grep -aqiE -e "$GS_HEADING" 2>/dev/null
+  printf '%s' "$INPUT" | LC_ALL=C grep -aqiE -e "$GS_HEADING" -e "$GS_ESCAPED" 2>/dev/null
   [ $? -eq 1 ]
 }
 
@@ -98,8 +102,7 @@ gs_subagent_call() {
 # in the assistant's own events, one per line, so both have to be on a line of that type: a tool
 # result or a hook message that quotes the marker is far more common and changes nothing.
 GS_CLOSE='\[complet(i|..)on-rev(i|..)ew:'
-GS_ASSISTANT='"type" *: *"assistant"'
-GS_ESCAPED='\\u00[2-7][0-9a-f]'
+GS_ASSISTANT='"type"[[:space:]]*:[[:space:]]*"assistant"'
 
 # gs_quiet <hook> <setting>: 0 when the hook's own mark (lib/quiet_mark.py) says it was silent up to a
 # byte, the transcript still has there the line it had, and the part after it holds nothing that could
@@ -135,7 +138,7 @@ gs_quiet() {
       close) LC_ALL=C grep -aqiE -e "$GS_ASSISTANT.*$GS_CLOSE|$GS_CLOSE.*$GS_ASSISTANT" -e "$GS_ESCAPED" ;;
       spec) LC_ALL=C grep -aqiE -e "$GS_ASSISTANT.*$GS_HEADING|$GS_HEADING.*$GS_ASSISTANT" -e "$GS_ESCAPED" ;;
       count)
-        LC_ALL=C grep -aoiE -e '"type" *: *"tool_use"' -e "$GS_ESCAPED" | {
+        LC_ALL=C grep -aoiE -e '"type"[[:space:]]*:[[:space:]]*"tool_use"' -e "$GS_ESCAPED" | {
           v=0
           while IFS= read -r tail; do
             case "$tail" in \"*) v=$((v + 1)) ;; *) exit 1 ;; esac
