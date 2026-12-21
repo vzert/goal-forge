@@ -6,6 +6,20 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.72.0] - 2026-12-21
+
+### Changed
+
+- **After a compaction, the agent is sent back to its checkpoint.** `announce-checkpoint-name.sh` adds a
+  second line on `SessionStart` with source `compact` when this session's `.goalspec/checkpoint-<session>.md`
+  exists in the cwd, the project dir or a folder above them: reread it, and the step file of the step in
+  course, before going on. In scripted audits with a 100k window, the agent reread its checkpoint after 16 of
+  18 compactions with this line and after 4 of 10 without it; the faults found were the same.
+- `steps/execute.md` asks the agent to keep its own context small: long output to a file, no rereading what
+  did not change, and, on a run long enough to be compacted, the goal-spec and the state in the checkpoint.
+- README: how to let Claude Code compact long runs (`autoCompactWindow`), with what was measured. A window near
+  300k cost a little less on a long audit (two sessions each way); one far below what the task needs cost more.
+
 ## [0.71.1] - 2026-12-21
 
 ### Fixed
