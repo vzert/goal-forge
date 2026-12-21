@@ -10,19 +10,30 @@
 # escape that could spell a letter. Non-zero means "run the python as before", so a wrong guess
 # costs time, never a decision. A new way for a hook to speak must be added here first:
 # test/fast-exit-branches.py compares each hook with and without this file.
+#
+# Inside a goalspec session the two brakes also use gs_quiet (end of this file): the mark each one
+# left when it was last silent says what must appear in the NEW part of the transcript for it to speak.
 
-# Sets GS_TP to the payload's transcript_path. Fails unless it is there once, unescaped, a file.
-gs_transcript() {
+# gs_field <name>: sets GS_VAL to a top-level string of the payload. Fails unless the key is there
+# once and its value is not empty nor escaped. (A key quoted inside a string shows as \"name\".)
+gs_field() {
   local rest
-  GS_TP=""
-  case "$INPUT" in *'"transcript_path"'*) ;; *) return 1 ;; esac
-  rest=${INPUT#*'"transcript_path"'}
-  case "$rest" in *'"transcript_path"'*) return 1 ;; esac
+  GS_VAL=""
+  case "$INPUT" in *"\"$1\""*) ;; *) return 1 ;; esac
+  rest=${INPUT#*"\"$1\""}
+  case "$rest" in *"\"$1\""*) return 1 ;; esac
   rest=${rest#"${rest%%[!: ]*}"}
   case "$rest" in '"'*) ;; *) return 1 ;; esac
   rest=${rest#\"}
-  GS_TP=${rest%%\"*}
-  case "$GS_TP" in ''|*\\*) return 1 ;; esac
+  GS_VAL=${rest%%\"*}
+  case "$GS_VAL" in ''|*\\*) return 1 ;; esac
+}
+
+# Sets GS_TP to the payload's transcript_path. Fails unless it is there once, unescaped, a file.
+gs_transcript() {
+  GS_TP=""
+  gs_field transcript_path || return 1
+  GS_TP=$GS_VAL
   [ -f "$GS_TP" ] && [ -r "$GS_TP" ]
 }
 
@@ -70,4 +81,70 @@ gs_no_terminal_word() {
 gs_payload_without_checkpoint() {
   case "$INPUT" in ''|*'\u00'*|*checkpoint*) return 1 ;; esac
   return 0
+}
+
+# A call made inside a subagent: both brakes ignore it. The harness writes agent_id before tool_input;
+# only that part of the payload is looked at, so nothing in the tool's own input can pass for it.
+gs_subagent_call() {
+  case "$INPUT" in *'"tool_input"'*) ;; *) return 1 ;; esac
+  case "${INPUT%%'"tool_input"'*}" in
+    *'"agent_id":"'[A-Za-z0-9]*|*'"agent_id": "'[A-Za-z0-9]*) return 0 ;;
+  esac
+  return 1
+}
+
+# What has to appear in the new part of the transcript for a brake to speak, per kind of mark.
+# python's re.I also takes the dotless i (U+0131, two bytes) for the i. A close and a spec count only
+# in the assistant's own events, one per line, so both have to be on a line of that type: a tool
+# result or a hook message that quotes the marker is far more common and changes nothing.
+GS_CLOSE='\[complet(i|..)on-rev(i|..)ew:'
+GS_ASSISTANT='"type" *: *"assistant"'
+GS_ESCAPED='\\u00[2-7][0-9a-f]'
+
+# gs_quiet <hook> <setting>: 0 when the hook's own mark (lib/quiet_mark.py) says it was silent up to a
+# byte, the transcript still has there the line it had, and the part after it holds nothing that could
+# make the hook speak. No mark, a mark of another plugin copy, transcript or setting: 1, run python.
+gs_quiet() {
+  local sid tp base f="" dir v root path start kind need setting tail
+  gs_field session_id || return 1
+  sid=$GS_VAL
+  case "$sid" in *[!A-Za-z0-9_-]*) return 1 ;; esac
+  gs_transcript || return 1
+  tp=$GS_TP
+  for base in "${XDG_STATE_HOME:-}" "${HOME:-}/.local/state"; do
+    case "$base" in /*) ;; *) continue ;; esac
+    f=$base/goalspec/run-$sid/quiet-$1
+    [ -f "$f" ] && break
+    f=""
+  done
+  [ -n "$f" ] || return 1
+  dir=${f%/*}
+  [ -O "$dir" ] && [ ! -L "$dir" ] && [ -O "$f" ] && [ ! -L "$f" ] || return 1
+  {
+    IFS= read -r v && IFS= read -r root && IFS= read -r path && IFS= read -r start &&
+      IFS= read -r kind && IFS= read -r need && IFS= read -r setting && IFS= read -r tail
+  } < "$f" || return 1
+  [ "$v" = goalspec-quiet-1 ] && [ "$root" = "${CLAUDE_PLUGIN_ROOT:-}" ] && [ "$path" = "$tp" ] &&
+    [ "$setting" = "$2" ] && [ -n "$tail" ] || return 1
+  case "$start$need" in *[!0-9]*) return 1 ;; esac
+  tail -c "+$start" -- "$tp" 2>/dev/null | {
+    IFS= read -r v && [ "$v" = "$tail" ] || exit 1
+    case "$kind" in
+      done) exit 0 ;;
+      entry) LC_ALL=C grep -aqiE -e "$GS_ENTRY" -e "$GS_ESCAPED" ;;
+      close) LC_ALL=C grep -aqiE -e "$GS_ASSISTANT.*$GS_CLOSE|$GS_CLOSE.*$GS_ASSISTANT" -e "$GS_ESCAPED" ;;
+      spec) LC_ALL=C grep -aqiE -e "$GS_ASSISTANT.*$GS_HEADING|$GS_HEADING.*$GS_ASSISTANT" -e "$GS_ESCAPED" ;;
+      count)
+        LC_ALL=C grep -aoiE -e '"type" *: *"tool_use"' -e "$GS_ESCAPED" | {
+          v=0
+          while IFS= read -r tail; do
+            case "$tail" in \"*) v=$((v + 1)) ;; *) exit 1 ;; esac
+            [ "$v" -lt "$need" ] || exit 1
+          done
+        }
+        exit ;;
+      *) exit 1 ;;
+    esac
+    [ $? -eq 1 ]
+  }
 }

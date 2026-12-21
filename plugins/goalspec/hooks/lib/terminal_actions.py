@@ -960,17 +960,19 @@ def _collect_event(ev, items, state=None):
                                           "line": mw.group(0)})
 
 
-def read_transcript_items(transcript_path):
+def read_transcript_items(transcript_path, state=None):
     """-> list of {"kind": "text"|"bash", "timestamp": str|None, "text"|"command": str}, in the
     SAME order the content blocks appear (file order, and within a message, block order) — a text
     block and a tool_use block from the same assistant turn are NOT collapsed into one event, so
     'did a terminal Bash call happen after the completion-review text in this same turn' is
     answerable, not just 'in a later turn'. Empty list on any error (missing path, unparseable
     lines) — the staleness check must treat that the same way gate-goal-close.sh already treats an
-    unreadable transcript: fail open, do not flag.
+    unreadable transcript: fail open, do not flag. A caller that passes its own `state` dict gets
+    back in it what _collect_event kept across events (which tool calls were answered or failed).
     """
     items = []
-    state = {"adversary_spawns": set(), "adversary_agents": set(), "background_spawns": set()}
+    state = {} if state is None else state
+    state.update(adversary_spawns=set(), adversary_agents=set(), background_spawns=set())
     try:
         if not transcript_path or not os.path.isfile(transcript_path):
             return items
