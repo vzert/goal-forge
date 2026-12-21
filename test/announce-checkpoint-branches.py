@@ -28,7 +28,7 @@ The other half this does not cover: nothing here proves the announced name is wh
 writes. There is no gate on it by design (the blocking `PreToolUse` half was deliberately left
 out — see the hook's own header), so an agent that ignores the announcement is silently ignoring it.
 """
-import json, os, subprocess, sys
+import json, os, subprocess, sys, tempfile
 import tmp_cleanup  # this run's own TMPDIR, removed at exit (p-1a5a4e9828)
 from suite_bash import BASH  # noqa: E402 — Git Bash on Windows, plain "bash" elsewhere
 
@@ -113,6 +113,32 @@ def main():
     except Exception as exc:
         checks.append(("parse-output", False))
         print("  (output could not be parsed: %r)" % (exc,))
+
+    # --- after a compaction, and only then, a session with its own checkpoint is sent back to it ---
+    def ctx_of(payload, env=None):
+        out = subprocess.run([BASH, HOOK], input=json.dumps(payload), capture_output=True, text=True,
+                             encoding="utf-8", env={**{k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"},
+                                                    **(env or {})}).stdout
+        try:
+            return json.loads(out)["hookSpecificOutput"]["additionalContext"]
+        except Exception:
+            return ""
+    own = tempfile.mkdtemp(prefix="announce-own-")
+    other = tempfile.mkdtemp(prefix="announce-other-")
+    for d_, sid_ in ((own, SID), (other, "ffffffff-0000-4000-8000-000000000000")):
+        os.makedirs(os.path.join(d_, ".goalspec"))
+        with open(os.path.join(d_, ".goalspec", "checkpoint-%s.md" % sid_), "w") as fh:
+            fh.write("## Goal-spec\n")
+    REREAD = "was just compacted"
+    path = os.path.join(own, ".goalspec", "checkpoint-%s.md" % SID)
+    c = ctx_of({"session_id": SID, "source": "compact", "cwd": own})
+    checks.append(("compact-own-checkpoint", REREAD in c and path in c and "<kind>-%s" % SID in c))
+    checks.append(("compact-no-checkpoint", REREAD not in ctx_of({"session_id": SID, "source": "compact", "cwd": tempfile.gettempdir()})))
+    checks.append(("compact-other-session-file", REREAD not in ctx_of({"session_id": SID, "source": "compact", "cwd": other})))
+    checks.append(("compact-from-project-dir", path in ctx_of({"session_id": SID, "source": "compact", "cwd": other}, {"CLAUDE_PROJECT_DIR": own})))
+    for src in ("startup", "resume", "clear"):
+        checks.append((src + "-says-nothing-more", REREAD not in ctx_of({"session_id": SID, "source": src, "cwd": own})))
+    checks.append(("compact-bad-cwd", "checkpoint-%s" % SID in ctx_of({"session_id": SID, "source": "compact", "cwd": 7})))
 
     for label, ok in checks:
         print("{:<34} {}".format("content:" + label, "ok" if ok else "FAIL"))

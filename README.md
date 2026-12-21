@@ -276,6 +276,22 @@ cp plugins/goalspec/goal.config.example.json ~/.claude/goal.config.json # or: al
 Full walkthrough with worked mappings for **code review** and **research** in
 [`plugins/goalspec/references/adaptation-guide.md`](plugins/goalspec/references/adaptation-guide.md).
 
+### Long runs: let Claude Code compact
+
+Every step rereads the whole conversation, so in a long run most of the cost is old context. If you turned
+automatic compaction off (`DISABLE_AUTO_COMPACT=1`), a run can grow to hundreds of thousands of tokens.
+Claude Code lets you choose when it compacts: `/autocompact 300k`, or `"autoCompactWindow": 300000` in
+`settings.json` (minimum 100k). It compacts a little before that size.
+
+A goalspec run survives it: the goal-spec and the state live in the checkpoint, and after a compaction a hook
+sends the agent back to that file and to the step it was at.
+
+What was measured, on one user's machine:
+- In 18 compactions over 3 trial audits, no finding was lost (47 of 47 seeded faults found, as without compaction).
+- Replaying 136 real runs through a cost model, compacting near 250k tokens would have cost 1.19 times less. Almost
+  all of it comes from runs of more than 40 steps. This is a model, not a live test.
+- **Too small a window costs more.** At the 100k minimum, a short audit cost 1.8 times more and took 3 times longer.
+
 ### Quick enable — hand these prompts to your own agent
 
 If you're reading this file because someone pointed their agent at this repo, these are ready to
