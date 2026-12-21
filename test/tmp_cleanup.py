@@ -87,6 +87,9 @@ else:
     os.chmod(BOX, 0o1777)
     _made.append(BOX)  # first in, so popped last: tracked paths inside it go first
     os.environ["TMPDIR"] = BOX
+    # The hooks keep per-session state here (hooks/lib/run_dir.py); a suite that drives them must not
+    # write in the developer's own ~/.local/state, nor find a mark an earlier run left there.
+    os.environ["XDG_STATE_HOME"] = os.path.join(BOX, "xdg-state")
     tempfile.tempdir = BOX
 tempfile.mkdtemp = _mkdtemp_tracked
 tempfile.mkstemp = _mkstemp_tracked

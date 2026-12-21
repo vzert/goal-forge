@@ -35,7 +35,7 @@ INPUT=$(cat)
 
 # Nothing to say in most calls: leave before python starts (lib/fast_exit.sh; on any doubt, go on).
 . "${0%/*}/lib/fast_exit.sh" 2>/dev/null
-gs_never_entered 2>/dev/null && exit 0
+{ gs_subagent_call || gs_quiet ground "${GOAL_GROUNDING_INLINE_MAX:-15}" || gs_never_entered; } 2>/dev/null && exit 0
 
 [ "${GOAL_GROUNDING_CHECK:-}" = "0" ] && exit 0
 
@@ -89,6 +89,12 @@ spec = False
 sid = str(data.get("session_id") or "").strip()
 own = ta.own_checkpoint_re(sid)
 items, state = [], None
+answered = set()  # tool_use ids with any result
+try:
+    import quiet_mark as qm
+    snap = qm.snapshot(data.get("transcript_path"))
+except Exception:
+    qm = snap = None
 try:
     with open(data.get("transcript_path") or "", "r", encoding="utf-8") as fh:
         for line in fh:
@@ -120,6 +126,7 @@ try:
                     continue
                 if blk.get("type") == "tool_result":
                     txt = result_text(blk.get("content"))
+                    answered.add(blk.get("tool_use_id"))
                     if MARK in txt:
                         bounced = True
                     if txt.lstrip().startswith("PreToolUse:") or blk.get("is_error") and "hook" in txt[:80].lower():
@@ -138,6 +145,17 @@ except Exception:
 count = sum(1 for k in reads if k not in denied)
 spawned = any(k not in denied for k in spawns)  # a spawn a hook denied never ran
 if not entered or spec or spawned or bounced or count < limit:
+    # Silent: leave the mark that lets the next call skip python (lib/quiet_mark.py). A spawn is
+    # final once its result arrived and was not a denial; before that, no mark.
+    if snap and state is not None:
+        if spec or bounced or any(k in answered and k not in denied for k in spawns):
+            kind = "done"
+        elif not entered:
+            kind = "entry"
+        else:
+            kind = "" if spawned else "count"
+        qm.save("ground", sid, data["transcript_path"], snap, kind, limit - count if kind == "count" else 0,
+                os.environ.get("MAXR") or "")
     sys.exit(0)
 
 reason = ("goalspec: broad grounding in your own context -- %d inline reading calls since goalspec "

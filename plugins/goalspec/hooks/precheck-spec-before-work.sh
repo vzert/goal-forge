@@ -46,7 +46,7 @@ INPUT=$(cat)
 
 # Nothing to say in most calls: leave before python starts (lib/fast_exit.sh; on any doubt, go on).
 . "${0%/*}/lib/fast_exit.sh" 2>/dev/null
-gs_never_entered 2>/dev/null && exit 0
+{ gs_subagent_call || gs_quiet brake - || gs_never_entered; } 2>/dev/null && exit 0
 
 [ "${GOAL_SPEC_BRAKE:-}" = "0" ] && exit 0
 
@@ -95,7 +95,13 @@ if tool != "Bash":
     if ta.is_plan_file(str(inp.get("file_path") or inp.get("notebook_path") or "")):
         sys.exit(0)
 
-items = ta.read_transcript_items(data.get("transcript_path"))
+try:
+    import quiet_mark as qm
+    snap = qm.snapshot(data.get("transcript_path"))
+except Exception:
+    qm = snap = None
+state = {}
+items = ta.read_transcript_items(data.get("transcript_path"), state)
 sid = str(data.get("session_id") or "").strip()
 cwd = data.get("cwd") or os.getcwd()
 if not ta.spec_brake_armed(items, sid, cwd):
@@ -103,6 +109,12 @@ if not ta.spec_brake_armed(items, sid, cwd):
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                                  "permissionDecision": "deny",
                                                  "permissionDecisionReason": ta.RATIFY_BRAKE_REASON}}))
+    elif os.environ.get("GOAL_RATIFY_BRAKE") != "0" and snap:
+        # Silent: leave the mark that lets the next call skip python (lib/quiet_mark.py).
+        try:
+            qm.save("brake", sid, data["transcript_path"], snap, qm.brake_kind(ta, items, state, sid))
+        except Exception:
+            pass
     sys.exit(0)
 
 path = ".goalspec/checkpoint-%s.md" % sid if ta.SESSION_ID_RE.fullmatch(sid) else ".goalspec/checkpoint.md"

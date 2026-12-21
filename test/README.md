@@ -1507,3 +1507,9 @@ is printed as `NOT NOTICED` on purpose, because an unreadable transcript is reje
 python3 test/fast-exit-branches.py
 python3 test/fast-exit-branches.py --selftest
 ```
+
+The `mark:*` cases cover the second way out: the mark a brake leaves when it ends silent
+(`hooks/lib/quiet_mark.py`, read by `gs_quiet`). Each drives the hook, grows or rewrites the transcript,
+and drives it again. `FAST` means the mark spared python; `SPEAKS` means the mark did not silence a hook
+that had to speak. A new way for either brake to speak needs a case here and its rule in `brake_kind()`
+or at the end of `precheck-inline-grounding.sh`.

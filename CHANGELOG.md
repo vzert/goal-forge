@@ -6,6 +6,25 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [Unreleased]
+
+### Changed
+
+- **Inside a goalspec session, most Bash calls no longer reread the transcript** (p-5f2291bfd8). When
+  `precheck-spec-before-work.sh` or `precheck-inline-grounding.sh` ends silent, it leaves a mark in the
+  session's run directory (`hooks/lib/quiet_mark.py`): the byte it read up to and the one text that could
+  make it speak again. The next call reads only the new bytes, in bash, and starts python only if that
+  text is there or on any doubt (cut or swapped transcript, escaped letters, another plugin copy).
+  Measured on one Linux host, the three hooks of one Bash call started together, 990 calls of 128 real
+  goalspec sessions, against 0.69.0: median 156 ms to 33 ms, mean 170 to 66. The first call of each
+  window, which has no mark yet, went from 152 to 167 ms. No decision changed: in those calls, in the
+  90 real points where a brake spoke, retried with marks left earlier, and in 2,255 steps of random
+  synthetic sessions.
+  Not covered: Windows (no mark is written; the hooks run in full), and a state directory inside a git
+  repository.
+- Both hooks leave before python for a call made inside a subagent, which they always ignored.
+- The suites keep the hooks' session state in their own temp dir, not in `~/.local/state`.
+
 ## [0.69.0] - Unreleased
 
 ### Changed
