@@ -11,8 +11,8 @@ version bump are never delivered to already-installed users.
 ### Fixed
 
 - **Two crafted transcript shapes that silenced a brake in 0.70.0** (found by the goal-adversary on that
-  release; none seen in a real transcript). A tab around a JSON colon, and the long s or a dotless i
-  written as a `\u017f` or `\u0131` escape, now count as doubt in `hooks/lib/fast_exit.sh`, so python runs.
+  release). `hooks/lib/fast_exit.sh` now recognizes a tab around a JSON colon, and counts the long s or a
+  dotless i written as a `\u017f` or `\u0131` escape as doubt, so python runs.
 
 ### Documentation
 
