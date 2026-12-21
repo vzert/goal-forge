@@ -138,6 +138,10 @@ def main():
     checks.append(("compact-from-project-dir", path in ctx_of({"session_id": SID, "source": "compact", "cwd": other}, {"CLAUDE_PROJECT_DIR": own})))
     for src in ("startup", "resume", "clear"):
         checks.append((src + "-says-nothing-more", REREAD not in ctx_of({"session_id": SID, "source": src, "cwd": own})))
+    sub = os.path.join(own, "a", "b")
+    os.makedirs(sub)
+    checks.append(("compact-from-subdirectory", path in ctx_of({"session_id": SID, "source": "compact", "cwd": sub})))
+    checks.append(("compact-relative-cwd", REREAD not in ctx_of({"session_id": SID, "source": "compact", "cwd": "a/b"})))
     checks.append(("compact-bad-cwd", "checkpoint-%s" % SID in ctx_of({"session_id": SID, "source": "compact", "cwd": 7})))
 
     for label, ok in checks:

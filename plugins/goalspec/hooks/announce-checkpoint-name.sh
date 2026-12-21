@@ -42,7 +42,8 @@
 # still stands on its own and the agent derives a token as before. Fail-open is the whole contract.
 #
 # Behavior:
-#   * `source` is "compact" and `<cwd or project dir>/.goalspec/checkpoint-<session_id>.md` exists -> a
+#   * `source` is "compact" and `.goalspec/checkpoint-<session_id>.md` exists in the cwd, the
+#     project dir or a folder above them -> a
 #     second line: reread it, and the step file of the step in course, before going on.
 #   * `session_id` present -> one line of additionalContext naming the exact path. Always, on every
 #     source (startup / resume / clear / compact) — a compacted session is precisely one that may
@@ -102,9 +103,13 @@ msg = (
 # checkpoint, say so and send it back there; without that file there is nothing to reread.
 if data.get("source") == "compact":
     name = "checkpoint-{}.md".format(sid)
+    roots = []
     for root in (data.get("cwd"), os.environ.get("CLAUDE_PROJECT_DIR")):
-        if not (isinstance(root, str) and root):
-            continue
+        # A cd moves the payload cwd below the project, so the parents are looked at too.
+        while isinstance(root, str) and os.path.isabs(root) and root not in roots:
+            roots.append(root)
+            root = os.path.dirname(root)
+    for root in roots:
         path = os.path.join(root, ".goalspec", name)
         if os.path.isfile(path):
             msg += (

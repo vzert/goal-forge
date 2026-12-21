@@ -278,19 +278,27 @@ Full walkthrough with worked mappings for **code review** and **research** in
 
 ### Long runs: let Claude Code compact
 
-Every step rereads the whole conversation, so in a long run most of the cost is old context. If you turned
-automatic compaction off (`DISABLE_AUTO_COMPACT=1`), a run can grow to hundreds of thousands of tokens.
-Claude Code lets you choose when it compacts: `/autocompact 300k`, or `"autoCompactWindow": 300000` in
-`settings.json` (minimum 100k). It compacts a little before that size.
+Every step rereads the whole conversation, so in a long run most of the cost is old context. Claude Code compacts
+by itself unless you turned that off (`DISABLE_AUTO_COMPACT=1`); with it off, a run can grow past 500k tokens. You can
+choose the size instead: `/autocompact 300k`, or `"autoCompactWindow": 300000` in `settings.json` (minimum 100k). It
+compacts a little before that size.
 
-A goalspec run survives it: the goal-spec and the state live in the checkpoint, and after a compaction a hook
-sends the agent back to that file and to the step it was at.
+**What a run needs to go through it:** its goal-spec and state in the session's checkpoint file. After a compaction a
+hook sends the agent back to that file and to the step it was at. A goal-spec that exists only as text in the
+conversation has no such copy, and the hook says nothing.
 
-What was measured, on one user's machine:
-- In 18 compactions over 3 trial audits, no finding was lost (47 of 47 seeded faults found, as without compaction).
-- Replaying 136 real runs through a cost model, compacting near 250k tokens would have cost 1.19 times less. Almost
-  all of it comes from runs of more than 40 steps. This is a model, not a live test.
-- **Too small a window costs more.** At the 100k minimum, a short audit cost 1.8 times more and took 3 times longer.
+What was seen, in scripted audits with planted faults (one user's machine, Opus 5.5, 2 or 3 sessions per row):
+
+| Task | Window | Cost | Compactions | Faults found |
+|---|---|---|---|---|
+| 28 files, up to 530k tokens | off | $6.76, $6.96 | 0 | all |
+| 28 files | 300k | $6.36, $6.42 | 2 each | all |
+| 10 files, up to 215k tokens | off | $2.34 to $2.83 | 0 | all |
+| 10 files | 100k | $3.94 to $5.11 | 5 to 7 | all |
+
+So a window near 300k saved a little on a long task, and one far below what the task needs cost more. Longer runs should
+save more, but that is a cost model over past runs, not a test. At the 100k window the agent reread its checkpoint after 16
+of 18 compactions with the hook, and after 2 of 10 without it; the faults found were the same.
 
 ### Quick enable — hand these prompts to your own agent
 
