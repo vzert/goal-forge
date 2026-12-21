@@ -279,8 +279,8 @@ Full walkthrough with worked mappings for **code review** and **research** in
 ### Long runs: let Claude Code compact
 
 Every step rereads the whole conversation, so in a long run most of the cost is old context. Claude Code compacts
-by itself unless you turned that off (`DISABLE_AUTO_COMPACT=1`); with it off, a run can grow past 500k tokens. You can
-choose the size instead: `/autocompact 300k`, or `"autoCompactWindow": 300000` in `settings.json` (minimum 100k). It
+by itself unless you turned that off (`DISABLE_AUTO_COMPACT=1`); with it off, a run can grow past 500k tokens. To choose
+the size, remove that variable and use `/autocompact 300k`, or `"autoCompactWindow": 300000` in `settings.json` (minimum 100k); `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in the environment wins over both. It
 compacts a little before that size.
 
 **What a run needs to go through it:** its goal-spec and state in the session's checkpoint file. After a compaction a
@@ -298,7 +298,7 @@ What was seen, in scripted audits with planted faults (one user's machine, Opus 
 
 So a window near 300k saved a little on a long task, and one far below what the task needs cost more. Longer runs should
 save more, but that is a cost model over past runs, not a test. At the 100k window the agent reread its checkpoint after 16
-of 18 compactions with the hook, and after 4 of 10 without it; the faults found were the same.
+of 18 compactions with this version (the hook and the new rule in `steps/execute.md`), and after 4 of 10 with 0.71.0; the faults found were the same.
 
 ### Quick enable — hand these prompts to your own agent
 

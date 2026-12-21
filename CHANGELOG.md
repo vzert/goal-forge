@@ -14,7 +14,8 @@ version bump are never delivered to already-installed users.
   second line on `SessionStart` with source `compact` when this session's `.goalspec/checkpoint-<session>.md`
   exists in the cwd, the project dir or a folder above them: reread it, and the step file of the step in
   course, before going on. In scripted audits with a 100k window, the agent reread its checkpoint after 16 of
-  18 compactions with this line and after 4 of 10 without it; the faults found were the same.
+  18 compactions with this version (this line and the `steps/execute.md` rule below together) and after 4 of 10
+  with 0.71.0; the faults found were the same.
 - `steps/execute.md` asks the agent to keep its own context small: long output to a file, no rereading what
   did not change, and, on a run long enough to be compacted, the goal-spec and the state in the checkpoint.
 - README: how to let Claude Code compact long runs (`autoCompactWindow`), with what was measured. A window near
