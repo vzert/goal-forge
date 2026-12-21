@@ -153,6 +153,10 @@ TWO_STEP = [
     ("mark:brake-write-fails-later", BRAKE, [START, TYPED] + OWN + [ev_user("sigue")], [DENIED], bash("ls"), "SPEAKS"),
     ("mark:brake-write-landed-quiet", BRAKE, [START, TYPED] + OWN + [ev_result("w1"), ev_user("sigue")], PLAIN, bash("ls"), "FAST"),
     ("mark:brake-escaped-close", BRAKE, [TYPED, ev_text(SPEC)] + ANSWERED, [CLOSE, ev_text(SPEC)], bash("ls"), "SPEAKS"),
+    ("mark:brake-escaped-long-s", BRAKE, [TYPED, ev_text(SPEC)] + ANSWERED + [CLOSE], [ev_text(SPEC)], bash("ls"), "SPEAKS"),
+    ("mark:brake-escaped-dotless-i", BRAKE, [TYPED, ev_text(SPEC)] + ANSWERED, [CLOSE, ev_text(SPEC)], bash("ls"), "SPEAKS"),
+    ("mark:brake-tabs", BRAKE, [TYPED, ev_text(SPEC)] + ANSWERED + [CLOSE], [ev_text(SPEC)], bash("ls"), "SPEAKS"),
+    ("mark:ground-tabs", GROUND, [TYPED] + READS[:20], READS[20:], READ, "SPEAKS"),
     ("mark:brake-rewritten-shorter", BRAKE, [TYPED, ev_text(SPEC)] + ANSWERED + PLAIN, ["REWRITE", TYPED], bash("ls"), "SPEAKS"),
     ("mark:brake-rewritten-longer", BRAKE, [TYPED, ev_text(SPEC)] + ANSWERED, ["REWRITE", TYPED] + PLAIN * 20, bash("ls"), "SPEAKS"),
     ("mark:ground-entry", GROUND, PLAIN + [ev_text('"skill":"goalspec"')] + READS, [TYPED] + READS, READ, "SPEAKS"),
@@ -248,6 +252,12 @@ def run(plugin, quiet=False):
             raw = ws(fix(after[1:] if rewrite else after), compact)
             if label == "mark:brake-escaped-close":
                 raw = raw.replace("COMPLETION", "\\u0043OMPLETION")
+            elif label == "mark:brake-escaped-long-s":
+                raw = raw.replace("Goal-spec", "Goal-\\u017fpec")
+            elif label == "mark:brake-escaped-dotless-i":
+                raw = raw.replace("COMPLETION", "COMPLET\\u0131ON")
+            elif label.endswith("-tabs"):
+                raw = raw.replace('"type":', '"type"\t:\t')
             with open(tp, "w" if rewrite else "a", encoding="utf-8") as fh:
                 fh.write(raw)
             why = ""
@@ -273,16 +283,18 @@ MUTATIONS = (
     ("rm needs a plain space", "*rm[!A-Za-z0-9_]*) return 1", "*'rm -'*) return 1"),
     ("a grep error counts as absent", "-- \"$GS_TP\" 2>/dev/null\n  [ $? -eq 1 ]", "-- \"$GS_TP\" 2>/dev/null\n  [ $? -ne 0 ]"),
     ("an unusable transcript path counts as absent", "gs_transcript || return 1", "gs_transcript || return 0"),
-    ("escaped letters not looked for", " -e '\\\\u00[2-7][0-9a-f]'", ""),
+    ("escaped letters not looked for", "GS_ESCAPED='\\\\u(00[2-7][0-9a-f]|013[01]|017f)'", "GS_ESCAPED='nunca-escapado'"),
+    ("the i and s lookalikes not looked for", "|013[01]|017f)", ")"),
     ("typed entry not looked for", "GS_ENTRY='command-name[^ ]{0,16}goalspec|", "GS_ENTRY='"),
-    ("Skill entry not looked for", "|\"skill\" *: *\"[^\"]*goalspec'", "'"),
+    ("Skill entry not looked for", "|\"skill\"[[:space:]]*:[[:space:]]*\"[^\"]*goalspec'", "'"),
     ("heading case-sensitive", "grep -aqiE -e \"$1\"", "grep -aqE -e \"$1\""),
     ("heading needs one plain space", "#([^A-Za-z0-9]|\\\\[a-z]|\\\\u[0-9a-f]{4})*goal-(s|..)pec", "# goal-spec"),
-    ("payload heading not looked for", "  printf '%s' \"$INPUT\" | LC_ALL=C grep -aqiE -e \"$GS_HEADING\" 2>/dev/null\n  [ $? -eq 1 ]", "  return 0"),
+    ("payload heading not looked for", "  printf '%s' \"$INPUT\" | LC_ALL=C grep -aqiE -e \"$GS_HEADING\" -e \"$GS_ESCAPED\" 2>/dev/null\n  [ $? -eq 1 ]", "  return 0"),
     ("the filter never leaves early", "gs_never_entered()     { gs_absent \"$GS_ENTRY\"; }", "gs_never_entered()     { return 1; }"),
     ("mark: the kept line not compared", '[ "$v" = "$tail" ] || exit 1', ':'),
     ("mark: close not looked for", "GS_CLOSE='\\[complet", "GS_CLOSE='nunca\\[complet"),
-    ("mark: a quoted marker counts", "GS_ASSISTANT='\"type\" *: *\"assistant\"'", "GS_ASSISTANT=''"),
+    ("mark: a quoted marker counts", "GS_ASSISTANT='\"type\"[[:space:]]*:[[:space:]]*\"assistant\"'", "GS_ASSISTANT=''"),
+    ("mark: tabs around the colon not taken", "[[:space:]]*:[[:space:]]*", " *: *"),
     ("mark: reads not counted", 'v=$((v + 1))', ':'),
     ("mark: agent_id looked for in the whole payload", "case \"${INPUT%%'\"tool_input\"'*}\" in\n    *'\"agent_id\":\"'", "case \"$INPUT\" in\n    *'agent_id\\\":\\\"'"),
     ("mark: a write with no result is settled", 'and it.get("id") in answered and', "and", "quiet_mark.py"),
