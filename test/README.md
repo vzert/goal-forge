@@ -1497,14 +1497,10 @@ sessions — still open.
 ## `shared-checkout-branches.py` — two sessions in one checkout (0.73.0)
 
 For `hooks/watch-shared-checkout.sh` and `hooks/lib/shared_checkout.py`. Each case builds a real repository
-and switches its branch for real; the transcripts are synthetic, with their times placed around the ones git
-wrote in the reflog. Cases 01 to 3l: a commit, or a push of the current branch, after a switch this session
-did not make is denied once, and is not when a command of its own was running at that moment (its call, its
-subagent's, a script, a human's `!` command), when the switch came before it started, or when the commit is
-in another worktree. What a command says is not used to decide whose
-switch it was. A subagent's retry passes too. Cases 40 to
-53: the note about another active session, and when there is none to give. It cannot show that an agent then
-does the right thing.
+and synthetic transcripts whose file times it sets. It covers when the notice comes (another session, or its
+subagent, wrote in the last 15 minutes from the same checkout), when it does not (alone, idle, in another
+worktree, not a checkpoint, no spec, already told, turned off), and what it says. It cannot show that an agent
+then moves to a worktree.
 
 ```
 python3 test/shared-checkout-branches.py

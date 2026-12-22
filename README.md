@@ -601,7 +601,7 @@ goal-forge/
     hooks/precheck-subagent-model.sh      # PreToolUse Task|Agent: in a goalspec session, denies once the first subagent spawn with no `model` (and the first such adversary spawn), with the model-by-task table (GOAL_SUBAGENT_MODEL_CHECK=0 turns it off)
     hooks/precheck-inline-grounding.sh    # PreToolUse Bash|Read|Grep|Glob|WebFetch|WebSearch: before the spec, denies once the 16th inline read with no subagent (GOAL_GROUNDING_CHECK=0 turns it off)
     hooks/show-checkpoint-spec.sh         # PostToolUse Write|Edit: when the spec reaches the session only through the checkpoint file, shows it to the user
-    hooks/watch-shared-checkout.sh        # two sessions in one git checkout: a note when the spec is written and another session is active there (PostToolUse Write|Edit); a commit or push is denied once when somebody else switched the branch (PreToolUse Bash). GOAL_SHARED_CHECKOUT=0 turns it off
+    hooks/watch-shared-checkout.sh        # PostToolUse Write|Edit: when the spec is written to the checkpoint and another session was just active in the same git checkout, tells the agent and the user once and suggests a worktree (GOAL_SHARED_CHECKOUT=0 turns it off)
     hooks/nudge-interview-handoff.sh      # advisory: after /goalspec:interview, reminds the agent to invoke the loop and write the spec (UserPromptSubmit, PostToolUse AskUserQuestion)
     hooks/name-session.sh                 # UserPromptSubmit: names the session after the spec's `Session name:` line (same effect as /rename); never overwrites a name it did not set
     goal.config.example.json              # optional — copy to .claude/ (project) or ~/.claude/ (all projects)

@@ -10,33 +10,16 @@ version bump are never delivered to already-installed users.
 
 ### Added
 
-- **Two sessions in one git checkout no longer step on each other without a word**
-  (`hooks/watch-shared-checkout.sh`). Only in sessions that entered goalspec or wrote a spec;
-  `GOAL_SHARED_CHECKOUT=0` turns it off.
-  - A `git commit`, or a `git push` of the current branch, is denied once per switch and agent when somebody else switched the
-    branch since this session last set it. The reason names both branches; the retry passes. A switch
-    made while a command of the session ran counts as its own: HEAD's reflog dates each switch and the
-    transcript dates each command. One the session made from the background, or from a command whose
-    result is not written yet, costs one retry.
-  - When the session writes its `## Goal-spec` to its checkpoint and another session wrote to its transcript in
-    the last 15 minutes from the same checkout (it may have ended since), the agent and the human are told, and a worktree is suggested.
-  - Measured on one machine's transcripts, judging each commit or push of the current branch with the reflog
-    as it stood then. In sessions that used goalspec: 529 judged, of which 76 came after a branch switch
-    during the session; none would have been denied. Another 201 could not be judged: the command gives the
-    directory in a variable, or the directory is gone. In the other sessions, where the hook stays out: 2655
-    judged and 315 not, and the same rule would have stopped one, rightly (another session had switched the
-    checkout 19 seconds before). So no false denial among those judged, and no real catch yet inside a
-    goalspec session.
-  - What it misses: with a foreign switch injected at a random moment before each of those 529, it saw 459.
-    The other 70 fell while a command of the session itself was running, so they were taken as its own.
-  - Cost: python starts only for a command with `git ... commit` or `git ... push` in it. Of 173100 real Bash
-    calls that were neither, 707 would start it. A commit in a session with a 20 MB transcript waits about half
-    a second.
-  - Not covered: another user's session, sessions started in a different directory, an open session that is
-    idle, a commit whose directory is given in a shell variable, a commit made with a tool other than Bash, a
-    checkout that goes back to its first branch after the agent was told and went on, and two agents editing
-    the same files on one branch.
-
+- **A notice when two sessions share one git checkout** (`hooks/watch-shared-checkout.sh`). When a session
+  writes its `## Goal-spec` to its checkpoint and another session wrote to its transcript in the last 15
+  minutes from the same checkout, the agent and the human are told which one, once, and a worktree is
+  suggested. `GOAL_SHARED_CHECKOUT=0` turns it off.
+  - It only tells: an agent that stays in the shared folder can still commit on the other's branch.
+  - Not covered: another user's session, one started in a different directory, one that is open but idle or
+    arrives after the spec is written, and a spec posted only as text.
+  - How often it would have come, rebuilt from one machine's transcripts: in 85 of the 174 sessions that wrote
+    a spec to their checkpoint. In 80 of those 85 at least one of the other sessions wrote again afterwards; in
+    the other 5 it had already finished. That says the folder was shared, not that the two got in each other's way.
 ## [0.72.0] - 2026-12-21
 
 ### Changed

@@ -109,9 +109,9 @@ hermetic suites do not have. Whether that trade is worth it is open. To sanity-c
    `hooks/lib/fast_exit.sh`: each case runs the hook with and without it and requires the same answer —
    hermetic; new in 0.69.0 with no predecessor, so run `--selftest` too. A new way for one of those
    hooks to speak must be added to the filter first).
-   And `python3 test/shared-checkout-branches.py` (two sessions in one git checkout: the note when the spec
-   is written, and the commit or push denied once after a switch this session did not make — throwaway git
-   repos, synthetic transcripts; new in 0.73.0 with no predecessor, so run `--selftest` too).
+   And `python3 test/shared-checkout-branches.py` (the notice, when the spec is written, that another session
+   was just active in the same git checkout — throwaway git repos, synthetic transcripts; new in 0.73.0 with
+   no predecessor, so run `--selftest` too).
    Plus `python3 test/manifest-checks.py` (**not a branch suite**: version sync between
    `plugin.json` and `marketplace.json`, frontmatter that a real YAML parser accepts, every
    `hooks.json` path resolving to a file that exists, and the suite counts in this file and
