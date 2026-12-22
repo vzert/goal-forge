@@ -10,8 +10,8 @@
 #                            once per other session. A spec posted only as text gets no note.
 #   PreToolUse Bash          a `git commit`, or a `git push` of the current branch, when somebody else
 #                            switched the branch: denied ONCE per switch and agent, naming both branches. The
-#                            retry passes. The session's own switches do not count (exception: a command
-#                            left in the background that does not name the branch; it costs one retry).
+#                            retry passes. A switch made while a command of the session ran counts as its
+#                            own; one it made from the background costs one retry.
 #
 # How it knows, and what it does not see: lib/shared_checkout.py. Only in sessions that entered
 # goalspec or wrote a spec, like precheck-terminal-push.sh. GOAL_SHARED_CHECKOUT=0 turns it off.

@@ -1498,10 +1498,11 @@ sessions — still open.
 
 For `hooks/watch-shared-checkout.sh` and `hooks/lib/shared_checkout.py`. Each case builds a real repository
 and switches its branch for real; the transcripts are synthetic, with their times placed around the ones git
-wrote in the reflog. Cases 01 to 3b: a commit, or a push of the current branch, after a switch this session
-did not make is denied once, and is not when the switch was its own (its call, its subagent, a script, a
-background call, a human's `!` command), happened before it started, or is in another worktree;
-a file, a branch name or a background command that only mentions "checkout" owns nothing, and a subagent's retry passes too. Cases 40 to
+wrote in the reflog. Cases 01 to 3d: a commit, or a push of the current branch, after a switch this session
+did not make is denied once, and is not when a command of its own was running at that moment (its call, its
+subagent's, a script, a human's `!` command), when the switch came before it started, or when the commit is
+in another worktree. What a command says is not used to decide whose
+switch it was. A subagent's retry passes too. Cases 40 to
 53: the note about another active session, and when there is none to give. It cannot show that an agent then
 does the right thing.
 

@@ -4,21 +4,21 @@
 Two questions, both answered from files that already exist (no state of its own):
 
 branch_moved()  Did somebody else change the branch this session is about to commit on? HEAD's reflog
-                dates every branch switch, and the transcript dates every tool call. A switch inside one
-                of this session's calls is its own; any other one is not. Measured on 2026-12-22 over
-                the reflog of this project's checkout: 15 of the 15 switches made since the oldest
-                transcript kept there fell inside a call of the session that made it. One of them also
-                fell inside an unrelated call of a second session, so when two calls cover a switch, the one
-                whose git command names it, or names its branch, owns it.
+                dates every branch switch, and the transcript dates every command. A switch made while
+                one of this session's commands ran is its own; any other one is not. Only times count,
+                never what a command says: three versions that also read the commands for the words of a
+                switch each opened a new way to be wrong. Measured on 2026-12-22 over the reflog of this
+                project's checkout: 15 of the 15 switches made since the oldest transcript kept there
+                fell inside a command of the session that made it.
 live_siblings() Which other sessions, started in the same directory, wrote to their transcript in the last
                 LIVE_SECONDS and were last in this same checkout?
 
 Limits: only sessions of this user, started in the same directory as this one (Claude Code keeps their
-transcripts together); an open session that is idle is not seen; a switch made by a command this
-session left in the background that does not name the branch, or by a call of the same message, counts as
-somebody else's (one retry); a switch while a command of this session runs is taken as its own unless
-another session's command names it; an agent that was told and went on with the other branch is not told
-when the checkout goes back to the first one.
+transcripts together); an open session that is idle is not seen. Somebody else's switch made while a
+command of this session was running is taken as its own, and nothing is said. A switch this session made
+from the background, from a command with no result yet, or from another call of the same message counts as
+somebody else's: one denial, and the retry passes. An agent that was told and went on with the other branch
+is not told when the checkout goes back to the first one.
 Any error is the caller's to swallow: the hook then says nothing.
 """
 import glob, json, os, re, time
@@ -26,11 +26,9 @@ import glob, json, os, re, time
 import terminal_actions as ta
 
 LIVE_SECONDS = 15 * 60
-SHELLS = ("Bash", "PowerShell")
+SHELLS = ("Bash", "PowerShell", "mcp__")
 SAID_RE = re.compile(r"\[(branch-moved|shared-checkout) ([\w-]+)\]")
 MOVE_RE = re.compile(r"^checkout: moving from (\S+) to (\S+)$")
-# A git command that switches branches. The bare words are not enough: they are in branch and file names.
-SWITCH_RE = re.compile(r"\bgit\b[^;&|\n]*?\s(checkout|switch|bisect|stash\s+branch)\b|\bgh\s+pr\s+checkout\b")
 CD_RE = re.compile(r"(?:^|[;&|(\n])\s*cd\s+(\"[^\"]+\"|'[^']+'|[^\s;&|)]+)")
 COMMIT_RE = re.compile(r"\bgit\b[^;&|\n]*?\s(commit|push)\b")
 
@@ -104,54 +102,28 @@ def _files(transcript, since):
     return [transcript] + [f for f in subs if os.path.getmtime(f) >= since]
 
 
-def _calls(transcript, since):
-    """-> [(from, to, the command, when it names a switch, else "")] of every command that could have run
-    after `since`. A command still running, or left in the background, ends at infinity."""
+def _commands(transcript, since):
+    """-> [(from, to)] of every command that ended after `since`: the shell calls of the session and of its
+    subagents (an MCP tool may be a shell too), and what the human typed with "!"."""
     out = []
     for path in _files(transcript, since):
         pending = {}
         for ts, ev in _events(path):
             content = (ev.get("message") or {}).get("content")
-            if isinstance(content, str) and "<bash-input>" in content:  # typed by the human with "!"
-                out.append((ts - 60, ts + 60, content if SWITCH_RE.search(content) else ""))
+            if isinstance(content, str) and content.lstrip().startswith("<bash-"):
+                if content.lstrip().startswith("<bash-input>"):
+                    pending["!"] = ts
+                elif "!" in pending:
+                    out.append((pending.pop("!"), ts))
             for b in content if isinstance(content, list) else []:
                 if not isinstance(b, dict):
                     continue
-                if b.get("type") == "tool_use":
-                    inp, name = b.get("input") or {}, str(b.get("name"))
-                    if name in SHELLS:
-                        text = str(inp.get("command") or "")
-                    elif name.startswith("mcp__"):  # it may be a shell too
-                        text = "\n".join(v for v in inp.values() if isinstance(v, str))
-                    else:
-                        continue
-                    named = text if SWITCH_RE.search(text) else ""
-                    if named or name in SHELLS:
-                        pending[b.get("id")] = (ts, named, inp.get("run_in_background") is True)
+                if b.get("type") == "tool_use" and str(b.get("name")).startswith(SHELLS):
+                    pending[b.get("id")] = ts
                 elif b.get("type") == "tool_result" and b.get("tool_use_id") in pending:
-                    a, named, background = pending.pop(b["tool_use_id"])
-                    if background and named:
-                        ts = float("inf")
-                    if ts >= since:
-                        out.append((a, ts, named))
-        out.extend((a, float("inf"), named) for a, named, _ in pending.values() if named)
+                    out.append((pending.pop(b["tool_use_id"]), ts))
     # The reflog has whole seconds.
-    return [(int(a), b, named) for a, b, named in out]
-
-
-def _claim(calls, t, branch):
-    """How well `calls` explain a switch to `branch` at `t`: 3 a command that names a switch and the
-    branch, 2 one that names a switch, 1 any other command (a script may do it), 0 none. A command with no
-    known end explains only a switch to a branch it names: it must not own every later one."""
-    here = re.compile(r"(?<![\w./-])(?:origin/)?" + re.escape(branch) + r"(?![\w/-])")
-    best = 0
-    for a, b, named in calls:
-        if a <= t <= b:
-            if named and here.search(named):
-                return 3
-            if b != float("inf"):
-                best = max(best, 2 if named else 1)
-    return best
+    return [(int(a), b) for a, b in out if b >= since]
 
 
 def _siblings(transcript):
@@ -167,19 +139,10 @@ def branch_moved(transcript, repo, told=()):
     moves = [m for m in _moves(repo) if start is not None and m[0] >= int(start)]
     if not moves:
         return None
-    calls = _calls(transcript, moves[0][0])
-    others = None
+    commands = _commands(transcript, moves[0][0])
     expected, foreign = moves[0][1], None
     for t, _, to in moves:
-        mine = _claim(calls, t, to)
-        if 0 < mine < 3:  # a script of ours, or somebody else's switch while our command ran
-            if others is None:
-                others = [c for f in _siblings(transcript)
-                          if max(os.path.getmtime(p) for p in _files(f, 0)) >= moves[0][0]
-                          for c in _calls(f, moves[0][0])]
-            theirs = _claim(others, t, to)
-            mine = 0 if theirs > max(mine, 1) else mine
-        if mine:
+        if any(a <= t <= b for a, b in commands):
             expected, foreign = to, None
         else:
             foreign = t

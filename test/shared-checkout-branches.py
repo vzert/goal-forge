@@ -183,7 +183,14 @@ def own_running(w):
 
 def typed_by_human(w):
     w.switch("mine", 500)
-    w.user(ME, 498, "<bash-input>git checkout mine</bash-input>")
+    w.user(ME, 503, "<bash-input>git checkout mine</bash-input>")
+    w.user(ME, 499, "<bash-stdout></bash-stdout>")
+
+
+def typed_earlier(w):
+    w.user(ME, 700, "<bash-input>git log</bash-input>")
+    w.user(ME, 698, "<bash-stdout></bash-stdout>")
+    w.switch("theirs", 500)
 
 
 def mentions(setup_call):
@@ -194,31 +201,11 @@ def mentions(setup_call):
     return setup
 
 
-def both_name_one(w):
-    """My test run names a git checkout of another branch while the other session switches."""
+def start_point(w):
+    """A server left running by the command that made my branch from origin/theirs."""
+    w.switch("mine", 900)
+    w.call(ME, 901, 899, "git checkout -b mine origin/theirs && npm run dev", run_in_background=True)
     w.switch("theirs", 500)
-    w.call(ME, 510, 490, "grep -rn 'git checkout mine' docs")
-    w.call(OTHER, 501, 499, "git checkout theirs")
-
-
-def word_against_command(w):
-    """Mine only has the word in a file name; theirs is a git switch, with the branch in a variable."""
-    w.switch("theirs", 500)
-    w.call(ME, 510, 490, "npx playwright test checkout.spec.ts")
-    w.call(OTHER, 501, 499, 'git switch "$B"')
-
-
-def their_subagent(w):
-    w.switch("theirs", 500)
-    w.call(ME, 510, 490, "python3 long-test.py")
-    w.call(OTHER, 600, 599, "ls")
-    w.call(OTHER, 501, 499, "git checkout theirs", sub="x9")
-
-
-def gh_checkout(w):
-    w.switch("mine", 500)
-    w.call(ME, 501, 499, "gh pr checkout 7")
-    w.call(OTHER, 505, 495, "git checkout -- notes.md")
 
 
 def subagent_retry(plugin):
@@ -254,11 +241,6 @@ def told_then_back(plugin):
     w.user(ME, 200, text)
     w.switch("mine", 100)
     return w.bash(plugin)
-
-
-def background_tracking(w):
-    w.switch("mine", 500)
-    w.call(ME, 520, 519, "sleep 15; git checkout -t origin/mine", run_in_background=True)
 
 
 def powershell(w):
@@ -395,12 +377,13 @@ CASES = [
     ("08-foreign-since-start-denied", branch(setup=from_start), "deny"),
     ("09-before-this-session-silent", branch(setup=before_start), "silent"),
     ("10-own-script-silent", branch(setup=own_script), "silent"),
-    ("11-theirs-while-my-call-ran-denied", branch(setup=theirs_during_mine), "deny"),
+    ("11-theirs-while-my-call-ran-silent", branch(setup=theirs_during_mine), "silent"),
     ("12-own-script-other-unrelated-silent", branch(setup=other_unrelated), "silent"),
     ("13-own-subagent-silent", branch(setup=own_subagent), "silent"),
-    ("14-own-background-silent", branch(setup=own_background), "silent"),
-    ("15-own-still-running-silent", branch(setup=own_running), "silent"),
+    ("14-own-background-denied-once", branch(setup=own_background), "deny"),
+    ("15-own-with-no-result-denied-once", branch(setup=own_running), "deny"),
     ("16-typed-by-human-silent", branch(setup=typed_by_human), "silent"),
+    ("1a-typed-by-human-earlier-denied", branch(setup=typed_earlier), "deny"),
     ("17-own-other-tool-silent", branch(setup=own_other_tool), "silent"),
     ("18-during-a-read-denied", branch(setup=reading_tool), "deny"),
     ("19-not-goalspec-silent", branch(setup=not_goalspec), "silent"),
@@ -416,15 +399,11 @@ CASES = [
         ME, 800, 799, "git checkout mine; npm start", run_in_background=True))), "deny"),
     ("34-write-of-a-switch-denied", branch(setup=mentions(lambda w: w.call(
         ME, 501, 499, "", tool="Write", content="run git checkout theirs"))), "deny"),
-    ("35-both-name-one-denied", branch(setup=both_name_one), "deny"),
-    ("36-their-subagent-denied", branch(setup=their_subagent), "deny"),
-    ("37-gh-pr-checkout-silent", branch(setup=gh_checkout), "silent"),
+    ("35-server-from-origin-branch-denied", branch(setup=start_point), "deny"),
     ("38-subagent-retry-passes", subagent_retry, "silent"),
     ("39-parent-told-too-denied", parent_after_subagent, "deny"),
     ("3a-told-then-back-silent", told_then_back, "silent"),
-    ("3c-background-remote-branch-silent", branch(setup=background_tracking), "silent"),
     ("3d-powershell-silent", branch(setup=powershell), "silent"),
-    ("3b-word-against-their-command-denied", branch(setup=word_against_command), "deny"),
     ("24-commit-in-worktree-cd-silent", worktree('cd "{wt}" && git commit -m x'), "silent"),
     ("25-commit-in-worktree-C-silent", worktree('git -C "{wt}" commit -m x'), "silent"),
     ("26-cd-to-the-switched-checkout-denied", from_worktree, "deny"),
@@ -453,26 +432,18 @@ CASES = [
 
 LIB, HOOK = os.path.join("hooks", "lib", "shared_checkout.py"), os.path.join("hooks", "watch-shared-checkout.sh")
 MUTATIONS = [
-    ("own switches count as foreign", LIB, "mine = _claim(calls, t, to)", "mine = 0"),
-    ("every switch is own", LIB, "        if mine:\n", "        if True:\n"),
-    ("a call that runs meanwhile owns it", LIB, "if theirs > max(mine, 1) else mine", "if False else mine"),
-    ("a script never owns it", LIB, "best = max(best, 2 if named else 1)", "best = max(best, 2 if named else 0)"),
-    ("another's unrelated command beats a script", LIB, "if theirs > max(mine, 1)", "if theirs >= mine"),
-    ("the branch named does not count", LIB, "if named and here.search(named):\n                return 3", "if False:\n                return 3"),
-    ("an endless command owns everything", LIB, 'if b != float("inf"):', "if True:"),
-    ("the bare word is a switch", LIB, 'SWITCH_RE = re.compile(r"', 'SWITCH_RE = re.compile(r"checkout|'),
-    ("gh pr checkout unknown", LIB, "|\\bgh\\s+pr\\s+checkout\\b", ""),
-    ("any tool can own it", LIB, 'elif name.startswith("mcp__"):', "elif True:"),
-    ("their subagents not dated", LIB, "if max(os.path.getmtime(p) for p in _files(f, 0)) >= moves[0][0]", "if False"),
+    ("own switches count as foreign", LIB, "if any(a <= t <= b for a, b in commands):", "if False:"),
+    ("every switch is own", LIB, "if any(a <= t <= b for a, b in commands):", "if True:"),
+    ("a command owns what comes after it", LIB, "if any(a <= t <= b for", "if any(a <= t for"),
+    ("a command owns what came before it", LIB, "if any(a <= t <= b for", "if any(t <= b for"),
     ("a subagent's notice looked for in the parent", LIB, "    if agent_id:\n", "    if False:\n"),
     ("a subagent's notice counts for the parent", LIB, "    if agent_id:\n", "    if True:\n"),
-    ("being told moves the expectation", LIB, "        if mine:\n", "        if mine or t in told:\n"),
-    ("a remote branch is another branch", LIB, '(?:origin/)?', ""),
-    ("only Bash is a shell", LIB, '("Bash", "PowerShell")', '("Bash",)'),
+    ("being told moves the expectation", LIB, "for a, b in commands):", "for a, b in commands) or t in told:"),
+    ("PowerShell is not a shell", LIB, '"PowerShell", ', ""),
+    ("an MCP tool is not a shell", LIB, ', "mcp__")', ")"),
+    ("any tool is a shell", LIB, ".startswith(SHELLS)", ' != ""'),
     ("subagents not read", LIB, "return [transcript] + [f for f in subs", "return [transcript] + [f for f in []"),
-    ("background call ends at once", LIB, "if background and named:", "if False:"),
-    ("running call ignored", LIB, "in pending.values() if named)", "in () if named)"),
-    ("human ! commands ignored", LIB, '"<bash-input>" in content', "False"),
+    ("human ! commands ignored", LIB, 'startswith("<bash-input>")', 'startswith("<nothing>")'),
     ("switches before the session count", LIB, "and m[0] >= int(start)]", "]"),
     ("back on the same branch still denied", LIB, "or now == expected ", ""),
     ("never remembered", LIB, "out.update(SAID_RE.findall(line))", "pass"),
