@@ -244,16 +244,26 @@ def parent_after_subagent(plugin):
     return w.bash(plugin)
 
 
-def accepted_then_back(plugin):
-    """Told, went on with `theirs`; then somebody switches the checkout to where this session began."""
+def told_then_back(plugin):
+    """Told, did not go on; then the checkout is back on this session's own branch: nothing to say."""
     w = World()
     foreign(w)
     got, text = w.bash(plugin)
+    if got != "deny":
+        return "first call: " + got, text
     w.user(ME, 200, text)
-    if w.bash(plugin)[0] != "silent":
-        return "the retry did not pass", ""
     w.switch("mine", 100)
     return w.bash(plugin)
+
+
+def background_tracking(w):
+    w.switch("mine", 500)
+    w.call(ME, 520, 519, "sleep 15; git checkout -t origin/mine", run_in_background=True)
+
+
+def powershell(w):
+    w.switch("mine", 500)
+    w.call(ME, 501, 499, "git checkout mine", tool="PowerShell")
 
 
 def own_other_tool(w):
@@ -411,7 +421,9 @@ CASES = [
     ("37-gh-pr-checkout-silent", branch(setup=gh_checkout), "silent"),
     ("38-subagent-retry-passes", subagent_retry, "silent"),
     ("39-parent-told-too-denied", parent_after_subagent, "deny"),
-    ("3a-accepted-then-back-denied", accepted_then_back, "deny"),
+    ("3a-told-then-back-silent", told_then_back, "silent"),
+    ("3c-background-remote-branch-silent", branch(setup=background_tracking), "silent"),
+    ("3d-powershell-silent", branch(setup=powershell), "silent"),
     ("3b-word-against-their-command-denied", branch(setup=word_against_command), "deny"),
     ("24-commit-in-worktree-cd-silent", worktree('cd "{wt}" && git commit -m x'), "silent"),
     ("25-commit-in-worktree-C-silent", worktree('git -C "{wt}" commit -m x'), "silent"),
@@ -442,7 +454,7 @@ CASES = [
 LIB, HOOK = os.path.join("hooks", "lib", "shared_checkout.py"), os.path.join("hooks", "watch-shared-checkout.sh")
 MUTATIONS = [
     ("own switches count as foreign", LIB, "mine = _claim(calls, t, to)", "mine = 0"),
-    ("every switch is own", LIB, "        if mine or t in told:\n", "        if True:\n"),
+    ("every switch is own", LIB, "        if mine:\n", "        if True:\n"),
     ("a call that runs meanwhile owns it", LIB, "if theirs > max(mine, 1) else mine", "if False else mine"),
     ("a script never owns it", LIB, "best = max(best, 2 if named else 1)", "best = max(best, 2 if named else 0)"),
     ("another's unrelated command beats a script", LIB, "if theirs > max(mine, 1)", "if theirs >= mine"),
@@ -454,7 +466,9 @@ MUTATIONS = [
     ("their subagents not dated", LIB, "if max(os.path.getmtime(p) for p in _files(f, 0)) >= moves[0][0]", "if False"),
     ("a subagent's notice looked for in the parent", LIB, "    if agent_id:\n", "    if False:\n"),
     ("a subagent's notice counts for the parent", LIB, "    if agent_id:\n", "    if True:\n"),
-    ("an accepted switch does not move the expectation", LIB, "        if mine or t in told:\n            expected,", "        if t in told:\n            foreign = None\n        elif mine:\n            expected,"),
+    ("being told moves the expectation", LIB, "        if mine:\n", "        if mine or t in told:\n"),
+    ("a remote branch is another branch", LIB, '(?:origin/)?', ""),
+    ("only Bash is a shell", LIB, '("Bash", "PowerShell")', '("Bash",)'),
     ("subagents not read", LIB, "return [transcript] + [f for f in subs", "return [transcript] + [f for f in []"),
     ("background call ends at once", LIB, "if background and named:", "if False:"),
     ("running call ignored", LIB, "in pending.values() if named)", "in () if named)"),
@@ -462,7 +476,7 @@ MUTATIONS = [
     ("switches before the session count", LIB, "and m[0] >= int(start)]", "]"),
     ("back on the same branch still denied", LIB, "or now == expected ", ""),
     ("never remembered", LIB, "out.update(SAID_RE.findall(line))", "pass"),
-    ("one notice for all switches", LIB, "        if mine or t in told:", "        if mine or told:"),
+    ("one notice for all switches", LIB, "foreign in told or", "told or"),
     ("cd ignored", LIB, "for c in CD_RE.finditer(command[:m.start() + 1]):", "for c in ():"),
     ("a named push depends on HEAD", LIB, "if not refs or any(", "if True or any("),
     ("push of HEAD ignored", LIB, '== "HEAD" for r in refs', '== "" for r in refs'),

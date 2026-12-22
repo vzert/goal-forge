@@ -14,9 +14,11 @@ live_siblings() Which other sessions, started in the same directory, wrote to th
                 LIVE_SECONDS and were last in this same checkout?
 
 Limits: only sessions of this user, started in the same directory as this one (Claude Code keeps their
-transcripts together); an open session that is idle is not seen; a switch made by a script this session
-left in the background, or by a call of the same message, counts as somebody else's (one retry); a
-switch inside a command of this session is taken as its own unless another session's command names it.
+transcripts together); an open session that is idle is not seen; a switch made by a command this
+session left in the background that does not name the branch, or by a call of the same message, counts as
+somebody else's (one retry); a switch while a command of this session runs is taken as its own unless
+another session's command names it; an agent that was told and went on with the other branch is not told
+when the checkout goes back to the first one.
 Any error is the caller's to swallow: the hook then says nothing.
 """
 import glob, json, os, re, time
@@ -24,6 +26,7 @@ import glob, json, os, re, time
 import terminal_actions as ta
 
 LIVE_SECONDS = 15 * 60
+SHELLS = ("Bash", "PowerShell")
 SAID_RE = re.compile(r"\[(branch-moved|shared-checkout) ([\w-]+)\]")
 MOVE_RE = re.compile(r"^checkout: moving from (\S+) to (\S+)$")
 # A git command that switches branches. The bare words are not enough: they are in branch and file names.
@@ -116,14 +119,14 @@ def _calls(transcript, since):
                     continue
                 if b.get("type") == "tool_use":
                     inp, name = b.get("input") or {}, str(b.get("name"))
-                    if name == "Bash":
+                    if name in SHELLS:
                         text = str(inp.get("command") or "")
                     elif name.startswith("mcp__"):  # it may be a shell too
                         text = "\n".join(v for v in inp.values() if isinstance(v, str))
                     else:
                         continue
                     named = text if SWITCH_RE.search(text) else ""
-                    if named or name == "Bash":
+                    if named or name in SHELLS:
                         pending[b.get("id")] = (ts, named, inp.get("run_in_background") is True)
                 elif b.get("type") == "tool_result" and b.get("tool_use_id") in pending:
                     a, named, background = pending.pop(b["tool_use_id"])
@@ -140,7 +143,7 @@ def _claim(calls, t, branch):
     """How well `calls` explain a switch to `branch` at `t`: 3 a command that names a switch and the
     branch, 2 one that names a switch, 1 any other command (a script may do it), 0 none. A command with no
     known end explains only a switch to a branch it names: it must not own every later one."""
-    here = re.compile(r"(?<![\w./-])" + re.escape(branch) + r"(?![\w/-])")
+    here = re.compile(r"(?<![\w./-])(?:origin/)?" + re.escape(branch) + r"(?![\w/-])")
     best = 0
     for a, b, named in calls:
         if a <= t <= b:
@@ -158,8 +161,8 @@ def _siblings(transcript):
 
 def branch_moved(transcript, repo, told=()):
     """-> (unix time, branch expected, branch now) when the current branch is there because of a switch
-    this session did not make, else None. A switch it was `told` about is accepted: from then on that
-    branch is the expected one."""
+    this session did not make and was not `told` about, else None. Being told does not change the branch
+    expected: only a switch of its own does."""
     start = _start(transcript)
     moves = [m for m in _moves(repo) if start is not None and m[0] >= int(start)]
     if not moves:
@@ -176,12 +179,12 @@ def branch_moved(transcript, repo, told=()):
                           for c in _calls(f, moves[0][0])]
             theirs = _claim(others, t, to)
             mine = 0 if theirs > max(mine, 1) else mine
-        if mine or t in told:
+        if mine:
             expected, foreign = to, None
         else:
             foreign = t
     now = _git(repo, "symbolic-ref", "--short", "-q", "HEAD") or moves[-1][2]
-    if foreign is None or now == expected or now != moves[-1][2]:
+    if foreign is None or foreign in told or now == expected or now != moves[-1][2]:
         return None
     return foreign, expected, now
 
@@ -238,7 +241,7 @@ DENY = (
     "person, shares this checkout. Look before you commit or push (git status, git log --oneline -5). If "
     "this work belongs on `{expected}`, do not switch the shared checkout back under the other session: "
     "take your changes to a worktree of your own (git worktree add). If `{now}` is right, run the command "
-    "again: this is said once per switch. {key}")
+    "again: each agent is told once per switch. {key}")
 NOTE = (
     "goalspec: another session was just active in this same git checkout: {who}. It can switch the branch, "
     "commit or edit files under you. If this task changes files or commits, do it in a worktree of your own "
