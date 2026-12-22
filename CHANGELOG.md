@@ -10,7 +10,7 @@ version bump are never delivered to already-installed users.
 
 ### Changed
 
-- **After a compaction, the agent is sent back to its checkpoint.** `announce-checkpoint-name.sh` adds a
+- **After a compaction, the agent is reminded to reread its checkpoint.** `announce-checkpoint-name.sh` adds a
   second line on `SessionStart` with source `compact` when this session's `.goalspec/checkpoint-<session>.md`
   exists in the cwd, the project dir or a folder above them: reread it, and the step file of the step in
   course, before going on. In scripted audits with a 100k window, the agent reread its checkpoint after 16 of

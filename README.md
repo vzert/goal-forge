@@ -280,11 +280,12 @@ Full walkthrough with worked mappings for **code review** and **research** in
 
 Every step rereads the whole conversation, so in a long run most of the cost is old context. Claude Code compacts
 by itself unless you turned that off (`DISABLE_AUTO_COMPACT=1`); with it off, a run can grow past 500k tokens. To choose
-the size, remove that variable and use `/autocompact 300k`, or `"autoCompactWindow": 300000` in `settings.json` (minimum 100k); `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in the environment wins over both. It
+the size, remove that variable and use `/autocompact 300k`, or `"autoCompactWindow": 300000` in `settings.json` (minimum 100k); `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in the environment wins over both, and a
+window `/autocompact` saved for one model wins over the setting for that model. A value Claude Code cannot use is ignored. It
 compacts a little before that size.
 
 **What a run needs to go through it:** its goal-spec and state in the session's checkpoint file. After a compaction a
-hook sends the agent back to that file and to the step it was at. A goal-spec that exists only as text in the
+hook reminds the agent to reread that file and the step it was at; it cannot make it. A goal-spec that exists only as text in the
 conversation has no such copy, and the hook cannot point to it.
 
 What was seen, in scripted audits with planted faults (one user's machine, Opus 5.5, 12 sessions in all):
@@ -586,6 +587,7 @@ goal-forge/
     hooks/lib/terminal_actions.py         # shared terminal-command classifier + content exemption, read by gate-goal-close.sh, precheck-terminal-push.sh, and check-usage-budget.sh below
     hooks/check-usage-budget.sh           # opt-in, off by default: 5h/7d usage-ceiling nudge (Stop)
     hooks/enable-autoupdate.sh            # SessionStart: idempotently enables marketplace auto-update
+    hooks/announce-checkpoint-name.sh     # SessionStart: names this session's checkpoint file; after a compaction, reminds the agent to reread it
     hooks/external-adversary.sh           # optional: route the adversary to a different model/CLI
     hooks/route-external-adversary.sh     # PreToolUse nudge toward a configured external backend (fail-open, silent on error)
     hooks/remind-quote-verdict.sh         # PostToolUse nudge: quote the verdict before you forget it
