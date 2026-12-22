@@ -2,11 +2,13 @@
 watch-shared-checkout.sh says about them (p-f60dbca615, 0.73.0).
 
 A session counts when its transcript, or one of its subagents', was written in the last LIVE_SECONDS and the
-last directory it records is in the same checkout (a worktree is another one). It may have ended since: the
-notice gives the minutes.
+last directory it records is in the same checkout (a worktree is another one). It may have ended since (the
+conversation just left with /clear counts too): the notice gives the minutes. One that works in a worktree by
+path, while its recorded directory is still the shared folder, counts as well.
 
 Limits: only sessions of this user, started in the same directory as this one (Claude Code keeps their
-transcripts together). One that is open but idle is not seen, nor one that arrives after the spec is written.
+transcripts together). One that is open but idle is not seen, nor one that arrives after the spec is written,
+nor, for a moment, one whose last 256 KB of transcript carry no directory.
 Any error is the caller's to swallow: the hook then says nothing.
 """
 import glob, json, os, re, time
