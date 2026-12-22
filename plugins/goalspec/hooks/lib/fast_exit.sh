@@ -87,6 +87,12 @@ gs_payload_without_checkpoint() {
   return 0
 }
 
+# The payload names no commit, no push and no checkpoint: nothing for watch-shared-checkout.sh.
+gs_no_commit_nor_checkpoint() {
+  case "$INPUT" in ''|*'\u00'*|*commit*|*push*|*checkpoint*) return 1 ;; esac
+  return 0
+}
+
 # A call made inside a subagent: both brakes ignore it. The harness writes agent_id before tool_input;
 # only that part of the payload is looked at, so nothing in the tool's own input can pass for it.
 gs_subagent_call() {

@@ -1,6 +1,6 @@
 # test/
 
-**Twenty-two** mechanical suites (one per `*-branches.py` in this directory — keep this count in step when
+**Twenty-three** mechanical suites (one per `*-branches.py` in this directory — keep this count in step when
 you add one), plus `claim-surface-carriers.py` (a rule-carrier check, not a branch suite),
 `manifest-checks.py` (manifest and wiring checks), and one check by hand.
 
@@ -1494,9 +1494,24 @@ never have fired. A test that passes because the model happened to be prudent is
 gate. Three observations, not a guarantee, and nothing here exercises two genuinely concurrent
 sessions — still open.
 
+## `shared-checkout-branches.py` — two sessions in one checkout (0.73.0)
+
+For `hooks/watch-shared-checkout.sh` and `hooks/lib/shared_checkout.py`. Each case builds a real repository
+and switches its branch for real; the transcripts are synthetic, with their times placed around the ones git
+wrote in the reflog. Cases 01 to 30: a commit, or a push of the current branch, after a switch this session
+did not make is denied once, and is not when the switch was its own (its call, its subagent, a script, a
+background call, a human's `!` command), happened before it started, or is in another worktree. Cases 40 to
+53: the note about another active session, and when there is none to give. It cannot show that an agent then
+does the right thing.
+
+```
+python3 test/shared-checkout-branches.py
+python3 test/shared-checkout-branches.py --selftest
+```
+
 ## `fast-exit-branches.py` — leave before python starts, never when the hook would speak (0.69.0)
 
-`hooks/lib/fast_exit.sh` lets ten hooks exit from bash when a condition they need in order to speak is
+`hooks/lib/fast_exit.sh` lets eleven hooks exit from bash when a condition they need in order to speak is
 certainly absent. Each case runs the hook with the filter and from a copy of the plugin without it,
 in compact and in spaced JSON, and requires the same answer. `SPEAKS` cases also require that answer
 to be non-empty; `FAST` cases require that python did not start (not checked on Windows). It does not

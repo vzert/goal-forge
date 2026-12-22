@@ -6,6 +6,24 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.73.0] - 2026-12-22
+
+### Added
+
+- **Two sessions in one git checkout no longer step on each other without a word**
+  (`hooks/watch-shared-checkout.sh`). Only in sessions that entered goalspec or wrote a spec;
+  `GOAL_SHARED_CHECKOUT=0` turns it off.
+  - A `git commit`, or a `git push` of the current branch, is denied once when somebody else switched the
+    branch since this session last set it. The reason names both branches; the retry passes. The session's own
+    switches do not count: HEAD's reflog dates each switch and the transcript dates each call.
+  - When the session writes its `## Goal-spec` to its checkpoint and another session wrote to its transcript in
+    the last 15 minutes from the same checkout, the agent and the human are told, and a worktree is suggested.
+  - Measured by judging the 3132 commits and pushes in one machine's transcripts whose repository could be
+    read, each with the reflog as it stood then: 182 came after a branch switch during the session, and one
+    would have been denied. That one was right: another session had switched the checkout 19 seconds before.
+  - Not covered: another user's session, sessions started in a different directory, an open session that is
+    idle, and two agents editing the same files on one branch.
+
 ## [0.72.0] - 2026-12-21
 
 ### Changed

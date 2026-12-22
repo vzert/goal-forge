@@ -4,7 +4,7 @@
     python3 test/fast-exit-branches.py              # the cases
     python3 test/fast-exit-branches.py --selftest   # break the filter, require a case to notice
 
-The filter lets ten hooks leave before python starts when they certainly have nothing to say. Its one
+The filter lets eleven hooks leave before python starts when they certainly have nothing to say. Its one
 way to do harm is to leave when the hook would have spoken. So each case drives the same hook twice,
 with the filter and from a copy of the plugin without it, and requires the same answer. Cases marked
 SPEAKS also require that answer to be non-empty, or the comparison would prove nothing. Cases marked
@@ -71,6 +71,7 @@ UPS = {"hook_event_name": "UserPromptSubmit", "prompt": "sigue"}
 ASKED = {"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion", "tool_input": {}}
 CK = {"file_path": "@CWD@/.goalspec/checkpoint-s.md", "content": SPEC}
 PUSH, BRAKE, GROUND = "precheck-terminal-push.sh", "precheck-spec-before-work.sh", "precheck-inline-grounding.sh"
+SHARED = "watch-shared-checkout.sh"  # its speaking cases need a repository: shared-checkout-branches.py
 HANDOFF, NAME, GATE = "nudge-interview-handoff.sh", "name-session.sh", "gate-goal-close.sh"
 
 # (label, hook, transcript events or None for a missing file, payload, expectation)
@@ -106,6 +107,11 @@ CASES = [
      {"hook_event_name": "PostToolUse", "tool_name": "Write", "tool_input": {"file_path": "/a.py", "content": "x"}}, "FAST"),
     ("show:checkpoint", "show-checkpoint-spec.sh", [TYPED],
      {"hook_event_name": "PostToolUse", "tool_name": "Write", "tool_input": CK}, "SPEAKS"),
+    ("shared:plain-command", SHARED, [TYPED], bash("ls -la"), "FAST"),
+    ("shared:no-goalspec", SHARED, PLAIN, bash("git commit -m x"), "FAST"),
+    ("shared:other-file", SHARED, [TYPED],
+     {"hook_event_name": "PostToolUse", "tool_name": "Write", "tool_input": {"file_path": "/a.py", "content": "x"}}, "FAST"),
+    ("shared:commit", SHARED, [TYPED], bash("git commit -m x"), "SAME"),
     ("overwrite:other-file", "precheck-checkpoint-overwrite.sh", PLAIN, pre("Write", {"file_path": "/a.py", "content": "x"}), "FAST"),
     ("overwrite:foreign-checkpoint", "precheck-checkpoint-overwrite.sh", PLAIN,
      pre("Write", {"file_path": "@CWD@/.goalspec/checkpoint-ajeno.md", "content": "x"}), "SPEAKS"),
