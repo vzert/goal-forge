@@ -186,6 +186,76 @@ def typed_by_human(w):
     w.user(ME, 498, "<bash-input>git checkout mine</bash-input>")
 
 
+def mentions(setup_call):
+    """A call of mine that only mentions the words is open, or runs, while somebody else switches."""
+    def setup(w):
+        w.switch("theirs", 500)
+        setup_call(w)
+    return setup
+
+
+def both_name_one(w):
+    """My test run names a git checkout of another branch while the other session switches."""
+    w.switch("theirs", 500)
+    w.call(ME, 510, 490, "grep -rn 'git checkout mine' docs")
+    w.call(OTHER, 501, 499, "git checkout theirs")
+
+
+def word_against_command(w):
+    """Mine only has the word in a file name; theirs is a git switch, with the branch in a variable."""
+    w.switch("theirs", 500)
+    w.call(ME, 510, 490, "npx playwright test checkout.spec.ts")
+    w.call(OTHER, 501, 499, 'git switch "$B"')
+
+
+def their_subagent(w):
+    w.switch("theirs", 500)
+    w.call(ME, 510, 490, "python3 long-test.py")
+    w.call(OTHER, 600, 599, "ls")
+    w.call(OTHER, 501, 499, "git checkout theirs", sub="x9")
+
+
+def gh_checkout(w):
+    w.switch("mine", 500)
+    w.call(ME, 501, 499, "gh pr checkout 7")
+    w.call(OTHER, 505, 495, "git checkout -- notes.md")
+
+
+def subagent_retry(plugin):
+    w = World()
+    foreign(w)
+    w.call(ME, 210, 209, "ls", sub="s1")
+    w.flush()
+    pay = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "agent_id": "s1", "tool_input": {"command": COMMIT}}
+    got, text = w.fire(plugin, pay)
+    if got != "deny":
+        return "first call: " + got, text
+    w.call(ME, 200, 199, COMMIT, sub="s1")
+    w.ev[(ME, "s1")][-1]["message"]["content"][0].update(is_error=True, content=text)
+    w.flush()
+    return w.fire(plugin, pay)
+
+
+def parent_after_subagent(plugin):
+    """The subagent was told; the parent was not, and gets its own notice."""
+    w = World()
+    foreign(w)
+    w.add(ME, 199, "user", [{"type": "tool_result", "tool_use_id": "z", "content": "[branch-moved %d]" % (NOW - 500)}], "s1")
+    return w.bash(plugin)
+
+
+def accepted_then_back(plugin):
+    """Told, went on with `theirs`; then somebody switches the checkout to where this session began."""
+    w = World()
+    foreign(w)
+    got, text = w.bash(plugin)
+    w.user(ME, 200, text)
+    if w.bash(plugin)[0] != "silent":
+        return "the retry did not pass", ""
+    w.switch("mine", 100)
+    return w.bash(plugin)
+
+
 def own_other_tool(w):
     w.switch("mine", 500)
     w.call(ME, 501, 499, "git checkout mine", tool="mcp__shell__run")
@@ -328,6 +398,21 @@ CASES = [
     ("21-detached-by-other-denied", branch(setup=detached), "deny"),
     ("22-retry-passes", retry(False), "silent"),
     ("23-second-switch-denied-again", retry(True), "deny"),
+    ("31-branch-name-mentions-word-denied", branch(setup=mentions(lambda w: w.call(
+        ME, 520, 519, "python3 wait.py feature/checkout-3ds", run_in_background=True))), "deny"),
+    ("32-file-name-mentions-word-denied", branch(setup=mentions(lambda w: w.call(
+        ME, 520, None, "", tool="Read", file_path="/src/checkout/page.tsx"))), "deny"),
+    ("33-background-switch-elsewhere-denied", branch(setup=mentions(lambda w: w.call(
+        ME, 800, 799, "git checkout mine; npm start", run_in_background=True))), "deny"),
+    ("34-write-of-a-switch-denied", branch(setup=mentions(lambda w: w.call(
+        ME, 501, 499, "", tool="Write", content="run git checkout theirs"))), "deny"),
+    ("35-both-name-one-denied", branch(setup=both_name_one), "deny"),
+    ("36-their-subagent-denied", branch(setup=their_subagent), "deny"),
+    ("37-gh-pr-checkout-silent", branch(setup=gh_checkout), "silent"),
+    ("38-subagent-retry-passes", subagent_retry, "silent"),
+    ("39-parent-told-too-denied", parent_after_subagent, "deny"),
+    ("3a-accepted-then-back-denied", accepted_then_back, "deny"),
+    ("3b-word-against-their-command-denied", branch(setup=word_against_command), "deny"),
     ("24-commit-in-worktree-cd-silent", worktree('cd "{wt}" && git commit -m x'), "silent"),
     ("25-commit-in-worktree-C-silent", worktree('git -C "{wt}" commit -m x'), "silent"),
     ("26-cd-to-the-switched-checkout-denied", from_worktree, "deny"),
@@ -356,19 +441,28 @@ CASES = [
 
 LIB, HOOK = os.path.join("hooks", "lib", "shared_checkout.py"), os.path.join("hooks", "watch-shared-checkout.sh")
 MUTATIONS = [
-    ("own switches count as foreign", LIB, "own = any(inside)", "own = False; inside = []"),
-    ("every switch is own", LIB, "        if own:\n", "        if True:\n"),
-    ("a call that runs meanwhile owns it", LIB, "own = not any(named and", "own = True or not any(named and"),
-    ("a script never owns it", LIB, "own = not any(named and", "own = False and not any(named and"),
+    ("own switches count as foreign", LIB, "mine = _claim(calls, t, to)", "mine = 0"),
+    ("every switch is own", LIB, "        if mine or t in told:\n", "        if True:\n"),
+    ("a call that runs meanwhile owns it", LIB, "if theirs > max(mine, 1) else mine", "if False else mine"),
+    ("a script never owns it", LIB, "best = max(best, 2 if named else 1)", "best = max(best, 2 if named else 0)"),
+    ("another's unrelated command beats a script", LIB, "if theirs > max(mine, 1)", "if theirs >= mine"),
+    ("the branch named does not count", LIB, "if named and here.search(named):\n                return 3", "if False:\n                return 3"),
+    ("an endless command owns everything", LIB, 'if b != float("inf"):', "if True:"),
+    ("the bare word is a switch", LIB, 'SWITCH_RE = re.compile(r"', 'SWITCH_RE = re.compile(r"checkout|'),
+    ("gh pr checkout unknown", LIB, "|\\bgh\\s+pr\\s+checkout\\b", ""),
+    ("any tool can own it", LIB, 'elif name.startswith("mcp__"):', "elif True:"),
+    ("their subagents not dated", LIB, "if max(os.path.getmtime(p) for p in _files(f, 0)) >= moves[0][0]", "if False"),
+    ("a subagent's notice looked for in the parent", LIB, "    if agent_id:\n", "    if False:\n"),
+    ("a subagent's notice counts for the parent", LIB, "    if agent_id:\n", "    if True:\n"),
+    ("an accepted switch does not move the expectation", LIB, "        if mine or t in told:\n            expected,", "        if t in told:\n            foreign = None\n        elif mine:\n            expected,"),
     ("subagents not read", LIB, "return [transcript] + [f for f in subs", "return [transcript] + [f for f in []"),
     ("background call ends at once", LIB, "if background and named:", "if False:"),
     ("running call ignored", LIB, "in pending.values() if named)", "in () if named)"),
     ("human ! commands ignored", LIB, '"<bash-input>" in content', "False"),
-    ("a Read can own it", LIB, "if named or bash]", "]"),
     ("switches before the session count", LIB, "and m[0] >= int(start)]", "]"),
     ("back on the same branch still denied", LIB, "or now == expected ", ""),
-    ("never remembered", LIB, "return any(key in line for line in fh)", "return False"),
-    ("one notice for all switches", LIB, '"[branch-moved %d]" % moved[0]', '"[branch-moved]"'),
+    ("never remembered", LIB, "out.update(SAID_RE.findall(line))", "pass"),
+    ("one notice for all switches", LIB, "        if mine or t in told:", "        if mine or told:"),
     ("cd ignored", LIB, "for c in CD_RE.finditer(command[:m.start() + 1]):", "for c in ():"),
     ("a named push depends on HEAD", LIB, "if not refs or any(", "if True or any("),
     ("push of HEAD ignored", LIB, '== "HEAD" for r in refs', '== "" for r in refs'),

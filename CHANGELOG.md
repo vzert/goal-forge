@@ -15,12 +15,18 @@ version bump are never delivered to already-installed users.
   `GOAL_SHARED_CHECKOUT=0` turns it off.
   - A `git commit`, or a `git push` of the current branch, is denied once when somebody else switched the
     branch since this session last set it. The reason names both branches; the retry passes. The session's own
-    switches do not count: HEAD's reflog dates each switch and the transcript dates each call.
+    switches do not count: HEAD's reflog dates each switch and the transcript dates each call. (Exception: a
+    switch made by a script the session left in the background. It costs one retry.)
   - When the session writes its `## Goal-spec` to its checkpoint and another session wrote to its transcript in
-    the last 15 minutes from the same checkout, the agent and the human are told, and a worktree is suggested.
-  - Measured by judging the 3132 commits and pushes in one machine's transcripts whose repository could be
-    read, each with the reflog as it stood then: 182 came after a branch switch during the session, and one
-    would have been denied. That one was right: another session had switched the checkout 19 seconds before.
+    the last 15 minutes from the same checkout (it may have ended since), the agent and the human are told, and a worktree is suggested.
+  - Measured on one machine's transcripts, judging each commit or push of the current branch with the reflog
+    as it stood then. In sessions that used goalspec: 523, of which 61 came after a branch switch during the
+    session; none would have been denied. In the other sessions, where the hook stays out: 2646, and the same
+    rule would have stopped one, rightly (another session had switched the checkout 19 seconds before). So no
+    false denial was seen, and no real catch yet inside a goalspec session.
+  - What it misses: with a foreign switch injected at a random moment before each of those 523, it saw 466.
+    The other 57 fell while a command of the session itself was running, which then gets the credit unless
+    another session's command names the switch.
   - Not covered: another user's session, sessions started in a different directory, an open session that is
     idle, and two agents editing the same files on one branch.
 

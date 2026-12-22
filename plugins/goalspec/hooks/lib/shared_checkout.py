@@ -8,14 +8,15 @@ branch_moved()  Did somebody else change the branch this session is about to com
                 of this session's calls is its own; any other one is not. Measured on 2026-12-22 over
                 the reflog of this project's checkout: 15 of the 15 switches made since the oldest
                 transcript kept there fell inside a call of the session that made it. One of them also
-                fell inside an unrelated call of a second session, so a call that does not name a switch
-                does not own one that another session's call names.
+                fell inside an unrelated call of a second session, so when two calls cover a switch, the one
+                whose git command names it, or names its branch, owns it.
 live_siblings() Which other sessions, started in the same directory, wrote to their transcript in the last
                 LIVE_SECONDS and were last in this same checkout?
 
 Limits: only sessions of this user, started in the same directory as this one (Claude Code keeps their
 transcripts together); an open session that is idle is not seen; a switch made by a script this session
-left in the background, or by a call of the same message, counts as somebody else's (one retry).
+left in the background, or by a call of the same message, counts as somebody else's (one retry); a
+switch inside a command of this session is taken as its own unless another session's command names it.
 Any error is the caller's to swallow: the hook then says nothing.
 """
 import glob, json, os, re, time
@@ -23,8 +24,10 @@ import glob, json, os, re, time
 import terminal_actions as ta
 
 LIVE_SECONDS = 15 * 60
+SAID_RE = re.compile(r"\[(branch-moved|shared-checkout) ([\w-]+)\]")
 MOVE_RE = re.compile(r"^checkout: moving from (\S+) to (\S+)$")
-SWITCH_RE = re.compile(r"\b(checkout|switch)\b")
+# A git command that switches branches. The bare words are not enough: they are in branch and file names.
+SWITCH_RE = re.compile(r"\bgit\b[^;&|\n]*?\s(checkout|switch|bisect|stash\s+branch)\b|\bgh\s+pr\s+checkout\b")
 CD_RE = re.compile(r"(?:^|[;&|(\n])\s*cd\s+(\"[^\"]+\"|'[^']+'|[^\s;&|)]+)")
 COMMIT_RE = re.compile(r"\bgit\b[^;&|\n]*?\s(commit|push)\b")
 
@@ -99,32 +102,53 @@ def _files(transcript, since):
 
 
 def _calls(transcript, since):
-    """-> [(from, to, names a switch)] of every tool call that could have run after `since`."""
+    """-> [(from, to, the command, when it names a switch, else "")] of every command that could have run
+    after `since`. A command still running, or left in the background, ends at infinity."""
     out = []
     for path in _files(transcript, since):
         pending = {}
         for ts, ev in _events(path):
             content = (ev.get("message") or {}).get("content")
             if isinstance(content, str) and "<bash-input>" in content:  # typed by the human with "!"
-                out.append((ts - 60, ts + 60, bool(SWITCH_RE.search(content)), True))
+                out.append((ts - 60, ts + 60, content if SWITCH_RE.search(content) else ""))
             for b in content if isinstance(content, list) else []:
                 if not isinstance(b, dict):
                     continue
-                if b.get("type") == "tool_use" and b.get("name") not in ta.SPAWN_TOOLS:
-                    inp = b.get("input") or {}
-                    named = bool(SWITCH_RE.search(json.dumps(inp)))
-                    pending[b.get("id")] = (ts, named, b.get("name") == "Bash",
-                                            inp.get("run_in_background") is True)
+                if b.get("type") == "tool_use":
+                    inp, name = b.get("input") or {}, str(b.get("name"))
+                    if name == "Bash":
+                        text = str(inp.get("command") or "")
+                    elif name.startswith("mcp__"):  # it may be a shell too
+                        text = "\n".join(v for v in inp.values() if isinstance(v, str))
+                    else:
+                        continue
+                    named = text if SWITCH_RE.search(text) else ""
+                    if named or name == "Bash":
+                        pending[b.get("id")] = (ts, named, inp.get("run_in_background") is True)
                 elif b.get("type") == "tool_result" and b.get("tool_use_id") in pending:
-                    a, named, bash, background = pending.pop(b["tool_use_id"])
+                    a, named, background = pending.pop(b["tool_use_id"])
                     if background and named:
                         ts = float("inf")
                     if ts >= since:
-                        out.append((a, ts, named, bash))
-        # No result yet: still running, when it names a switch.
-        out.extend((a, float("inf"), True, bash) for a, named, bash, _ in pending.values() if named)
+                        out.append((a, ts, named))
+        out.extend((a, float("inf"), named) for a, named, _ in pending.values() if named)
     # The reflog has whole seconds.
-    return [(int(a), b, named) for a, b, named, bash in out if named or bash]
+    return [(int(a), b, named) for a, b, named in out]
+
+
+def _claim(calls, t, branch):
+    """How well `calls` explain a switch to `branch` at `t`: 3 a command that names a switch and the
+    branch, 2 one that names a switch, 1 any other command (a script may do it), 0 none. A command with no
+    known end explains only a switch to a branch it names: it must not own every later one."""
+    here = re.compile(r"(?<![\w./-])" + re.escape(branch) + r"(?![\w/-])")
+    best = 0
+    for a, b, named in calls:
+        if a <= t <= b:
+            if named and here.search(named):
+                return 3
+            if b != float("inf"):
+                best = max(best, 2 if named else 1)
+    return best
 
 
 def _siblings(transcript):
@@ -132,9 +156,10 @@ def _siblings(transcript):
             if not _same(f, transcript)]
 
 
-def branch_moved(transcript, repo):
+def branch_moved(transcript, repo, told=()):
     """-> (unix time, branch expected, branch now) when the current branch is there because of a switch
-    this session did not make, else None."""
+    this session did not make, else None. A switch it was `told` about is accepted: from then on that
+    branch is the expected one."""
     start = _start(transcript)
     moves = [m for m in _moves(repo) if start is not None and m[0] >= int(start)]
     if not moves:
@@ -143,14 +168,15 @@ def branch_moved(transcript, repo):
     others = None
     expected, foreign = moves[0][1], None
     for t, _, to in moves:
-        inside = [named for a, b, named in calls if a <= t <= b]
-        own = any(inside)
-        if inside and not own:  # a script of ours, or somebody else's switch while our call ran
+        mine = _claim(calls, t, to)
+        if 0 < mine < 3:  # a script of ours, or somebody else's switch while our command ran
             if others is None:
-                others = [c for f in _siblings(transcript) if os.path.getmtime(f) >= moves[0][0]
+                others = [c for f in _siblings(transcript)
+                          if max(os.path.getmtime(p) for p in _files(f, 0)) >= moves[0][0]
                           for c in _calls(f, moves[0][0])]
-            own = not any(named and a <= t <= b for a, b, named in others)
-        if own:
+            theirs = _claim(others, t, to)
+            mine = 0 if theirs > max(mine, 1) else mine
+        if mine or t in told:
             expected, foreign = to, None
         else:
             foreign = t
@@ -191,10 +217,19 @@ def live_siblings(transcript, cwd, now=None):
     return sorted(out, key=lambda x: x[1])
 
 
-def said(transcript, key):
-    """True when this hook already said `key` in this session (the transcript keeps what it printed)."""
-    with open(transcript, encoding="utf-8", errors="replace") as fh:
-        return any(key in line for line in fh)
+def said(transcript, agent_id=None):
+    """-> {(kind, value)} of the notices this hook already gave: the transcript keeps what it printed. A
+    subagent's payload names its parent's transcript, but what it was told is in its own."""
+    files = [transcript]
+    if agent_id:
+        subs = _files(transcript, 0)[1:]
+        files = [f for f in subs if os.path.basename(f) == "agent-%s.jsonl" % agent_id] or subs
+    out = set()
+    for path in files:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                out.update(SAID_RE.findall(line))
+    return out
 
 
 DENY = (
@@ -205,7 +240,7 @@ DENY = (
     "take your changes to a worktree of your own (git worktree add). If `{now}` is right, run the command "
     "again: this is said once per switch. {key}")
 NOTE = (
-    "goalspec: another active session works in this same git checkout: {who}. It can switch the branch, "
+    "goalspec: another session was just active in this same git checkout: {who}. It can switch the branch, "
     "commit or edit files under you. If this task changes files or commits, do it in a worktree of your own "
     "(git worktree add <dir> -b <branch>), and before you pick a version number or publish, look at what "
     "the other one already pushed. {keys}")
@@ -220,26 +255,27 @@ def answer(data):
         return None
     if event == "PreToolUse" and tool == "Bash":
         repo = commit_repo(str(inp.get("command") or ""), cwd)
-        moved = branch_moved(tp, repo) if repo else None
-        key = "[branch-moved %d]" % moved[0] if moved else ""
-        if not moved or said(tp, key):
+        told = {int(v) for k, v in said(tp, data.get("agent_id")) if k == "branch-moved" and v.isdigit()} if repo else ()
+        moved = branch_moved(tp, repo, told) if repo else None
+        if not moved:
             return None
         return {"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "permissionDecision": "deny",
             "permissionDecisionReason": DENY.format(
-                repo=repo, now=moved[2], expected=moved[1], key=key,
+                repo=repo, now=moved[2], expected=moved[1], key="[branch-moved %d]" % moved[0],
                 at=time.strftime("%H:%M:%S", time.localtime(moved[0])))}}
     if event == "PostToolUse" and tool in ("Write", "Edit") and not data.get("agent_id"):
         path = str(inp.get("file_path") or "").replace("\\", "/")
         if not ta.CHECKPOINT_PATH_RE.search(path) \
                 or not ta.has_goal_spec(str(inp.get("content") or inp.get("new_string") or "")):
             return None
-        new = [(s, m) for s, m in live_siblings(tp, cwd) if not said(tp, "[shared-checkout %s]" % s)]
+        told = said(tp)
+        new = [(s, m) for s, m in live_siblings(tp, cwd) if ("shared-checkout", s) not in told]
         if not new:
             return None
         who = ", ".join("%s (last wrote %d min ago)" % x for x in new)
         return {
-            "systemMessage": "goalspec -- another active session works in this same folder: " + who +
+            "systemMessage": "goalspec -- another session was just active in this same folder: " + who +
                              ". The two can change each other's branch and files.",
             "hookSpecificOutput": {
                 "hookEventName": "PostToolUse",
