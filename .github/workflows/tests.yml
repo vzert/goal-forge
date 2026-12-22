@@ -18,9 +18,14 @@ on:
   # Every push, on every branch — not just main. A `branches: [main]` filter would make the "runs on
   # every push" claim in CLAUDE.md and test/README.md false for every feature branch, and would let
   # a broken hook sit undetected until the moment it merges.
+  #
+  # No `pull_request` here: with both triggers a PR ran every job twice. The push already tests a
+  # branch of this repository; a PR from a fork comes in through fork-pr.yml, which calls this file.
+  # What that gives up: a push tests the branch as it is, not the result of merging it into main.
+  # The push to main tests that, after the merge.
   push:
-  pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

@@ -21,7 +21,8 @@ Layout: `plugins/goalspec/` (skill + agent + hooks + config), `.claude-plugin/ma
   forces every existing user through a manual migration. The name `goalspec` is now stable.
 
 ## Verifying a change (manual acid-test)
-CI runs the mechanical half on every push and PR (`.github/workflows/tests.yml`): all the suites on
+CI runs the mechanical half on every push (`.github/workflows/tests.yml`), and on every PR from a fork
+(`fork-pr.yml` calls it; a PR from a branch here is tested by its push, once): all the suites on
 Ubuntu and macOS, plus `bash -n` — and on macOS also `/bin/bash -n`, because /bin/bash there
 is 3.2 and the one recorded way this repo shipped a dead hook (an unbalanced apostrophe in an
 unquoted heredoc) parses fine under bash 5. A second job runs the suites on Windows (Git Bash,

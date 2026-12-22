@@ -4,7 +4,8 @@
 you add one), plus `claim-surface-carriers.py` (a rule-carrier check, not a branch suite),
 `manifest-checks.py` (manifest and wiring checks), and one check by hand.
 
-`.github/workflows/tests.yml` runs everything here on every push and PR, on Ubuntu **and** macOS,
+`.github/workflows/tests.yml` runs everything here on every push, and on every PR from a fork (through
+`fork-pr.yml`; a PR from a branch here is tested by its push, once), on Ubuntu **and** macOS,
 and the suites on Windows too (Git Bash with `python.exe`, since 0.65.2; cases about POSIX mode bits,
 uids, process groups or chmod denials print `skipped (windows): <reason>` there).
 The macOS leg is not redundancy: `/bin/bash` there is 3.2, and an unbalanced apostrophe inside an
