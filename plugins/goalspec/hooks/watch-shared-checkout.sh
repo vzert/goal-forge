@@ -24,7 +24,7 @@ INPUT=$(cat)
 
 # Nothing to say in most calls: leave before python starts (lib/fast_exit.sh; on any doubt, go on).
 . "${0%/*}/lib/fast_exit.sh" 2>/dev/null
-{ gs_no_commit_nor_checkpoint || gs_no_spec_nor_entry; } 2>/dev/null && exit 0
+{ gs_no_git_commit_nor_checkpoint || gs_no_spec_nor_entry; } 2>/dev/null && exit 0
 
 [ "${GOAL_SHARED_CHECKOUT:-}" = "0" ] && exit 0
 
@@ -36,14 +36,10 @@ RESULT=$(printf '%s' "$INPUT" | LIBDIR="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib" "$PY"
 import json, os, sys
 try:
     sys.path.insert(0, os.environ["LIBDIR"])
-    import shared_checkout, terminal_actions
-    data = json.load(sys.stdin)
-    sig = terminal_actions.transcript_signals(data.get("transcript_path"))
-    # The spec being written right now is not in the transcript yet; answer() checks that it is one.
-    if data.get("hook_event_name") == "PostToolUse" or sig.get("goal_spec") or sig.get("goalspec_entered"):
-        out = shared_checkout.answer(data)
-        if out:
-            print(json.dumps(out))
+    import shared_checkout
+    out = shared_checkout.answer(json.load(sys.stdin))
+    if out:
+        print(json.dumps(out))
 except Exception:
     pass
 ' 2>/dev/null)

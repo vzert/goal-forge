@@ -243,6 +243,24 @@ def told_then_back(plugin):
     return w.bash(plugin)
 
 
+def rebase(*steps):
+    """I am on `mine`; then somebody else runs `steps`. `main` has a commit the other branches lack."""
+    def setup(w):
+        w.git("commit", "-q", "--allow-empty", "-m", "m", at=4000)
+        w.git("branch", "up", at=4000)
+        w.switch("mine", 900)
+        w.call(ME, 901, 899, "git checkout mine")
+        for n, step in enumerate(steps):
+            w.git(*step.split(), at=500 - n)
+    return setup
+
+
+def own_rebase(w):
+    rebase()(w)
+    w.git("rebase", "main", "theirs", at=500)
+    w.call(ME, 501, 499, "git rebase main theirs")
+
+
 def powershell(w):
     w.switch("mine", 500)
     w.call(ME, 501, 499, "git checkout mine", tool="PowerShell")
@@ -403,6 +421,20 @@ CASES = [
     ("38-subagent-retry-passes", subagent_retry, "silent"),
     ("39-parent-told-too-denied", parent_after_subagent, "deny"),
     ("3a-told-then-back-silent", told_then_back, "silent"),
+    ("3e-foreign-rebase-denied", branch(setup=rebase("rebase main theirs")), "deny"),
+    ("3f-foreign-rebase-nothing-to-do-denied", branch(setup=rebase("rebase main up")), "deny"),
+    ("3g-foreign-switch-then-rebase-denied", branch(setup=rebase("checkout -q up", "rebase main theirs")), "deny"),
+    ("3h-foreign-rebase-of-my-branch-silent", branch(setup=rebase("rebase main")), "silent"),
+    ("3i-own-rebase-silent", branch(setup=own_rebase), "silent"),
+    ("3j-foreign-rename-denied", branch(setup=rebase("branch -m mine renamed")), "deny"),
+    ("3k-foreign-rebase-and-back-silent", branch(setup=rebase("rebase main theirs", "checkout -q mine")), "silent"),
+    ("3l-only-rebase-since-start-denied", branch(setup=lambda w: (
+        w.git("checkout", "-q", "mine", at=2000), w.git("commit", "-q", "--allow-empty", "-m", "n", at=1900),
+        w.git("rebase", "main", "theirs", at=500))), "deny"),
+    ("2a-commit-in-worktree-pushd-silent", worktree('pushd "{wt}" && git commit -m x'), "silent"),
+    ("2b-commit-word-before-cd-silent", worktree('git log --grep commit && cd "{wt}" && git commit -m x'), "silent"),
+    ("2c-git-with-options-denied", branch("git -c user.name=x commit -m x"), "deny"),
+    ("2d-commit-on-its-own-line-denied", branch("ls\n\tgit\tcommit -m x"), "deny"),
     ("3d-powershell-silent", branch(setup=powershell), "silent"),
     ("24-commit-in-worktree-cd-silent", worktree('cd "{wt}" && git commit -m x'), "silent"),
     ("25-commit-in-worktree-C-silent", worktree('git -C "{wt}" commit -m x'), "silent"),
@@ -446,6 +478,12 @@ MUTATIONS = [
     ("human ! commands ignored", LIB, 'startswith("<bash-input>")', 'startswith("<nothing>")'),
     ("switches before the session count", LIB, "and m[0] >= int(start)]", "]"),
     ("back on the same branch still denied", LIB, "or now == expected ", ""),
+    ("the end of a rebase not read", LIB, "finish|abort", "abort"),
+    ("a rebase with nothing to do not read", LIB, "(?:^rebase|", "(?:"),
+    ("a rename not read", LIB, "^Branch: renamed", "^Nothing: renamed"),
+    ("a rebase does not know where it came from", LIB, 'or last or new, new))', 'or new, new))'),
+    ("pushd ignored", LIB, "(?:cd|pushd)", "(?:cd)"),
+    ("the first word commit is the commit", LIB, "if ta.git_calls(m.group(), m.group(1), cwd)", "if True"),
     ("never remembered", LIB, "out.update(SAID_RE.findall(line))", "pass"),
     ("one notice for all switches", LIB, "foreign in told or", "told or"),
     ("cd ignored", LIB, "for c in CD_RE.finditer(command[:m.start() + 1]):", "for c in ():"),
@@ -459,11 +497,11 @@ MUTATIONS = [
     ("no spec needed", LIB, '\\\n                or not ta.has_goal_spec(str(inp.get("content") or inp.get("new_string") or ""))', ""),
     ("subagent writes count", LIB, ' and not data.get("agent_id")', ""),
     ("every session is tracked", HOOK, "|| gs_no_spec_nor_entry", ""),
-    ("a spec without the entry not tracked", HOOK, 'sig.get("goal_spec") or ', ""),
+    ("a spec without the entry not tracked", LIB, 'sig.get("goal_spec") or ', ""),
     ("off switch dead", HOOK, '= "0" ] && exit 0', '= "0" ] && true'),
 ]
 # Each session gate is in bash and again in python; the mutation has to remove both.
-ALSO = {"every session is tracked": (HOOK, 'or sig.get("goal_spec") or sig.get("goalspec_entered")', "or True")}
+ALSO = {"every session is tracked": (LIB, "not repo or not tracked(tp)", "not repo")}
 
 
 def suite(plugin, workers):

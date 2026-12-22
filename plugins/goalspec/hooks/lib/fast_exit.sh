@@ -87,10 +87,19 @@ gs_payload_without_checkpoint() {
   return 0
 }
 
-# The payload names no commit, no push and no checkpoint: nothing for watch-shared-checkout.sh.
-gs_no_commit_nor_checkpoint() {
-  case "$INPUT" in ''|*'\u00'*|*commit*|*push*|*checkpoint*) return 1 ;; esac
-  return 0
+# Nothing for watch-shared-checkout.sh: before a tool call, no string of the payload has "git ... commit" or
+# "git ... push" with no shell separator between them; after one, no goalspec checkpoint is named.
+gs_no_git_commit_nor_checkpoint() {
+  case "$INPUT" in ''|*'\u00'*) return 1 ;; esac
+  gs_field hook_event_name || return 1
+  if [ "$GS_VAL" != PreToolUse ]; then
+    case "$INPUT" in *goalspec*checkpoint*) return 1 ;; esac
+    return 0
+  fi
+  case "$INPUT" in *git*commit*|*git*push*) ;; *) return 0 ;; esac
+  printf '%s' "$INPUT" | LC_ALL=C grep -aqE \
+    'git([^;&|"\]|\\.)*([[:space:]]|\\[nrt])(commit|push)([^A-Za-z0-9_]|$)' 2>/dev/null
+  [ $? -eq 1 ]
 }
 
 # A call made inside a subagent: both brakes ignore it. The harness writes agent_id before tool_input;

@@ -1498,7 +1498,7 @@ sessions — still open.
 
 For `hooks/watch-shared-checkout.sh` and `hooks/lib/shared_checkout.py`. Each case builds a real repository
 and switches its branch for real; the transcripts are synthetic, with their times placed around the ones git
-wrote in the reflog. Cases 01 to 3d: a commit, or a push of the current branch, after a switch this session
+wrote in the reflog. Cases 01 to 3l: a commit, or a push of the current branch, after a switch this session
 did not make is denied once, and is not when a command of its own was running at that moment (its call, its
 subagent's, a script, a human's `!` command), when the switch came before it started, or when the commit is
 in another worktree. What a command says is not used to decide whose

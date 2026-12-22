@@ -111,6 +111,10 @@ CASES = [
     ("shared:no-goalspec", SHARED, PLAIN, bash("git commit -m x"), "FAST"),
     ("shared:other-file", SHARED, [TYPED],
      {"hook_event_name": "PostToolUse", "tool_name": "Write", "tool_input": {"file_path": "/a.py", "content": "x"}}, "FAST"),
+    ("shared:words-elsewhere", SHARED, [TYPED], {**bash("git log --oneline -3; ls"), "tool_input": {
+        "command": "git log --oneline -3; ls", "description": "Show recent commits before the push"}}, "FAST"),
+    ("shared:other-command-says-commit", SHARED, [TYPED], bash("git status && echo commit"), "FAST"),
+    ("shared:checkpoint-in-a-command", SHARED, [TYPED], bash("cat .goalspec/checkpoint-s.md"), "FAST"),
     ("shared:commit", SHARED, [TYPED], bash("git commit -m x"), "SAME"),
     ("overwrite:other-file", "precheck-checkpoint-overwrite.sh", PLAIN, pre("Write", {"file_path": "/a.py", "content": "x"}), "FAST"),
     ("overwrite:foreign-checkpoint", "precheck-checkpoint-overwrite.sh", PLAIN,

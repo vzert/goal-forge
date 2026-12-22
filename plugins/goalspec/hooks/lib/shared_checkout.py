@@ -8,8 +8,8 @@ branch_moved()  Did somebody else change the branch this session is about to com
                 one of this session's commands ran is its own; any other one is not. Only times count,
                 never what a command says: three versions that also read the commands for the words of a
                 switch each opened a new way to be wrong. Measured on 2026-12-22 over the reflog of this
-                project's checkout: 15 of the 15 switches made since the oldest transcript kept there
-                fell inside a command of the session that made it.
+                project's checkout: each of the 25 moves of HEAD since the oldest transcript kept there (rebases
+                included) fell inside a command of a session.
 live_siblings() Which other sessions, started in the same directory, wrote to their transcript in the last
                 LIVE_SECONDS and were last in this same checkout?
 
@@ -28,8 +28,14 @@ import terminal_actions as ta
 LIVE_SECONDS = 15 * 60
 SHELLS = ("Bash", "PowerShell", "mcp__")
 SAID_RE = re.compile(r"\[(branch-moved|shared-checkout) ([\w-]+)\]")
-MOVE_RE = re.compile(r"^checkout: moving from (\S+) to (\S+)$")
-CD_RE = re.compile(r"(?:^|[;&|(\n])\s*cd\s+(\"[^\"]+\"|'[^']+'|[^\s;&|)]+)")
+# Every way git (2.43) writes in HEAD's reflog that HEAD is on another branch: checkout and switch; a rebase
+# that starts, ends, is abandoned or had nothing to do (`git pull --rebase` too); a branch renamed.
+MOVE_RES = tuple(re.compile(p) for p in (
+    r"^checkout: moving from (?P<old>\S+) to (?P<new>\S+)$",
+    r"\((?:finish|abort)\): returning to (?:refs/heads/)?(?P<new>\S+)$",
+    r"(?:^rebase|\(start\)): checkout (?P<new>\S+)$",
+    r"^Branch: renamed refs/heads/(?P<old>\S+) to refs/heads/(?P<new>\S+)$"))
+CD_RE = re.compile(r"(?:^|[;&|(\n])\s*(?:cd|pushd)\s+(\"[^\"]+\"|'[^']+'|[^\s;&|)]+)")
 COMMIT_RE = re.compile(r"\bgit\b[^;&|\n]*?\s(commit|push)\b")
 
 
@@ -45,7 +51,8 @@ def _same(a, b):
 def commit_repo(command, cwd):
     """-> the directory whose HEAD the first commit, or push of the current branch, in `command` uses;
     "" when there is none, when the command picks the branch itself, or when a path cannot be read."""
-    m = COMMIT_RE.search(command)
+    m = next((m for m in COMMIT_RE.finditer(command)  # not `git log --grep commit`
+              if ta.git_calls(m.group(), m.group(1), cwd)), None)
     if not m:
         return ""
     base = cwd
@@ -65,14 +72,17 @@ def commit_repo(command, cwd):
 def _moves(repo):
     """-> [(unix time, from, to)] of HEAD's reflog, oldest first. A worktree has its own."""
     path = _git(repo, "rev-parse", "--git-path", "logs/HEAD")
-    out = []
+    out, last = [], ""
     if path:
         with open(os.path.join(repo, path), encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 head, _, msg = line.rstrip("\n").partition("\t")
-                m = MOVE_RE.match(msg)
+                m = next(filter(None, (r.search(msg) for r in MOVE_RES)), None)
                 if m:
-                    out.append((int(head.split()[-2]), m.group(1), m.group(2)))
+                    new = m.group("new")
+                    # A rebase does not say where it came from: the branch before it does.
+                    out.append((int(head.split()[-2]), m.groupdict().get("old") or last or new, new))
+                    last = new
     return out
 
 
@@ -212,6 +222,12 @@ NOTE = (
     "the other one already pushed. {keys}")
 
 
+def tracked(transcript):
+    """The session entered goalspec or wrote a spec."""
+    sig = ta.transcript_signals(transcript)
+    return bool(sig.get("goal_spec") or sig.get("goalspec_entered"))
+
+
 def answer(data):
     """-> the hook's output for this payload, or None."""
     tp, cwd = data.get("transcript_path"), data.get("cwd") or os.getcwd()
@@ -221,8 +237,10 @@ def answer(data):
         return None
     if event == "PreToolUse" and tool == "Bash":
         repo = commit_repo(str(inp.get("command") or ""), cwd)
-        told = {int(v) for k, v in said(tp, data.get("agent_id")) if k == "branch-moved" and v.isdigit()} if repo else ()
-        moved = branch_moved(tp, repo, told) if repo else None
+        if not repo or not tracked(tp):
+            return None
+        told = {int(v) for k, v in said(tp, data.get("agent_id")) if k == "branch-moved" and v.isdigit()}
+        moved = branch_moved(tp, repo, told)
         if not moved:
             return None
         return {"hookSpecificOutput": {
