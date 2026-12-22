@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# announce-checkpoint-name.sh — SessionStart hook. Non-blocking, one line of context.
+# announce-checkpoint-name.sh — SessionStart hook. Non-blocking, one line of context (two after a
+# compaction).
 #
 # What it does: tells this session the exact filename its durable checkpoint must use —
 # `.goalspec/checkpoint-<session_id>.md` — because the harness knows the session id and the agent
@@ -41,6 +42,9 @@
 # still stands on its own and the agent derives a token as before. Fail-open is the whole contract.
 #
 # Behavior:
+#   * `source` is "compact" and `.goalspec/checkpoint-<session_id>.md` exists in the cwd, the
+#     project dir or a folder above them -> a
+#     second line: reread it, and the step file of the step in course, before going on.
 #   * `session_id` present -> one line of additionalContext naming the exact path. Always, on every
 #     source (startup / resume / clear / compact) — a compacted session is precisely one that may
 #     have lost the name.
@@ -59,7 +63,7 @@ PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || echo pyt
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 
 RESULT=$(printf '%s' "$INPUT" | "$PY" -c '
-import json, sys, re
+import json, os, sys, re
 
 def silent():
     sys.exit(0)
@@ -94,6 +98,29 @@ msg = (
     "Any other file this session creates in .goalspec/ is named <kind>-{}.<ext> too, so the "
     "goalspec rail that watches the adversary can tell it from another session\x27s files."
 ).format(sid, sid)
+
+# After a compaction the agent has a summary, not the spec. If this session already wrote its
+# checkpoint, say so and send it back there; without that file there is nothing to reread.
+if data.get("source") == "compact":
+    name = "checkpoint-{}.md".format(sid)
+    roots = []
+    for root in (data.get("cwd"), os.environ.get("CLAUDE_PROJECT_DIR")):
+        # A cd moves the payload cwd below the project, so the parents are looked at too.
+        while isinstance(root, str) and os.path.isabs(root) and root not in roots:
+            roots.append(root)
+            root = os.path.dirname(root)
+    for root in roots:
+        path = os.path.join(root, ".goalspec", name)
+        if os.path.isfile(path):
+            msg += (
+                "\n[GOALSPEC] This conversation was just compacted, and this session has a checkpoint: "
+                "{}. If its goalspec run is still open, Read it before anything else: the live "
+                "goal-spec, what is done and what is next are there, and a summary can drop or change "
+                "them. Then Read the steps/ file of the step you are at (execute.md, adversary.md or "
+                "close.md, next to the skill page) before you go on. A verdict you only remember from "
+                "the summary is not a quoted verdict. If the run is already closed, ignore this."
+            ).format(path)
+            break
 
 print(json.dumps({
     "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": msg},

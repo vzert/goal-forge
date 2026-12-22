@@ -48,6 +48,15 @@ Only when your change adds or modifies an instrument (check, marker, gate, alert
 - **Can the consumer be satisfied by non-evidence** — its own template text, an echoed prompt, a wrapper that resolves but does not run?
 - **Grep the rule's key terms across the project** and update or explicitly exempt every carrier (`references/instrument-validity-own-tools.md`).
 
+## Keep your own context small
+
+Every call you make rereads everything already in your context, so what you let in is paid again at each later step.
+
+- **Long output goes to a file**, and you read the part you need: a test log, a diff, a listing, a query result. Exception: the external partner's output, which you read whole.
+- Don't read again what has not changed. To check your own edit, look at the lines, not the file.
+- Bulk reading goes to a subagent that returns the conclusion (see above).
+- **On a run long enough to be compacted, keep the goal-spec and the state in the checkpoint, and keep it current**: what is only in the conversation can be lost in the summary. After a compaction, read it, and the file of the step you are at, before you go on.
+
 ## Checkpoint (long or multi-round runs)
 
 After each major round write `.goalspec/checkpoint-<session>.md`: live goal-spec, coverage table, what is done, what is next. One file per session; any other file there is `<kind>-<session>.<ext>`. Prefer a countable stop condition over "keep refining". Shape, writers and verbs: `references/durable-artifact.md`.
