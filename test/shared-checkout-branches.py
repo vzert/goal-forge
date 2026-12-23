@@ -61,7 +61,9 @@ class World:
 
 
 def fire(plugin, stdin, env=None):
-    r = subprocess.run([BASH, os.path.join(plugin, "hooks", "watch-shared-checkout.sh")], input=stdin,
+    # A forward slash before the name, as hooks.json writes it: the hook finds lib/ from it ("${0%/*}"), and with
+    # Windows' own separator the filter was not loaded and python always started.
+    r = subprocess.run([BASH, plugin.replace(os.sep, "/") + "/hooks/watch-shared-checkout.sh"], input=stdin,
                        capture_output=True, text=True, encoding="utf-8",
                        env={**ENV, "CLAUDE_PLUGIN_ROOT": plugin, **(env or {})})
     if r.returncode:
@@ -191,7 +193,7 @@ CASES = [
     # What starts python: 24 to 26b are `note` with the filter that looked only for the word checkpoint.
     ("24-text-says-checkpoint-no-python-silent", starts("the checkpoint of a Goal-spec", "/p/a.md"), "silent"),
     ("25-progress-in-checkpoint-no-python-silent", starts("progress"), "silent"),
-    ("26-goalspec-dir-other-file-no-python-silent", starts("checkpoint", "/p/.goalspec/note.md"), "silent"),
+    ("26-goalspec-dir-other-file-no-python-silent", starts("checkpoint of a Goal-spec", "/p/.goalspec/note.md"), "silent"),
     ("26b-spec-elsewhere-names-one-no-python-silent", starts(SPEC + ".goalspec/checkpoint-x.md", "/p/a.md"), "silent"),
     ("27-spec-in-checkpoint-python-note", starts(SPEC), "note"),
     ("28-windows-path-python-note", starts(SPEC, "C:\\p\\.goalspec\\checkpoint-x.md"), "note"),
