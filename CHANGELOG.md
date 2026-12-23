@@ -6,6 +6,22 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.72.1] - 2026-12-23
+
+### Fixed
+
+- **A push or merge after a git option whose value holds a space was not seen** (p-f78afc0f5a).
+  `git -c user.name="Ana Paz" push origin main` ran with no review from any branch, `main` included; so did a
+  value with an escaped space (`Ana\ Paz`), with `$(...)`, and `-c credential.helper='!gh auth git-credential'`.
+  Only a value that started with its quote was read whole. The push precheck and the Stop gate's staleness
+  check share the parser (`hooks/lib/terminal_actions.py`), so both change.
+  `git --git-dir="/a b/.git" push origin main` was seen, but judged by the current branch, not by `main`.
+  Over the 3,522 distinct Bash commands that contain `git` and `push` or `merge` in one machine's transcripts
+  (the session that wrote this fix left out), none stopped being seen and 12 began to be: 5 pushes, one of
+  them to `main`, 6 merges, and 1 note that quotes such a command as text, which this hook reads like any other.
+  Not covered: a value with escaped quotes inside a double-quoted `bash -c "..."`, `$(...)` inside another
+  `$(...)` or with parentheses in its text, and git aliases.
+
 ## [0.72.0] - 2026-12-21
 
 ### Changed
