@@ -1315,6 +1315,9 @@ case("201-escaped-space-dash-C-memory-only-ALLOW", lambda: run_hook(
 case("202-part-quoted-dash-C-memory-only-ALLOW", lambda: run_hook(
     _nonrepo("202"), 'git -C "' + os.path.dirname(_space_repo("202")) + '/with space"/. push origin main',
     transcript([{"text": SPEC_TEXT}], "202")))
+# Quotes inside a quoted $(...) do not close the outer ones.
+case("204-quotes-inside-quoted-substitution-push-main-DENY", _worded(
+    "204", 'git -c user.name="$(echo "Ana Paz")" push origin main'))
 # An unclosed quote still reads as before: the push after it is seen.
 case("203-unclosed-quote-value-push-main-DENY", _worded(
     "203", 'git -c user.name="Ana push origin main'))

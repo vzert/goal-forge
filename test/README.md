@@ -1220,7 +1220,7 @@ inside the working tree was tried first and broke every case, since `git add -A`
 repo's own object files as untracked content (a fixture bug, not a hook bug, but an easy one to
 reintroduce).
 
-187 cases cover: the `## Goal-spec` precondition (no spec → allow regardless of content, cases
+188 cases cover: the `## Goal-spec` precondition (no spec → allow regardless of content, cases
 01-02); the core policy (spec + no verdict → deny, + break → deny, + hold → allow, + waiver →
 allow, cases 03-06); content exemption (memory/docs/root-`*.md`-only → allow, mixed diff → deny,
 cases 07-10); branch scoping (a feature-branch push is out of scope unless `--force`, cases
@@ -1298,8 +1298,8 @@ spec (178). `--compare` against 0.58.0's hook, both modes: only 175, 176 and 178
 hook fixed, the module swap changes only 110, whose deny text lives in the module.
 
 New in 0.72.1 (p-f78afc0f5a): the value of a git global option is read as one shell word (cases
-190-203). A quoted, escaped or `$(...)` value with a space before `push` or `merge` (190-196), and a
-quoted `--git-dir=` judged by its target and not by cwd's branch (197), are denied; all eight allow
+190-204). A quoted, escaped or `$(...)` value with a space before `push` or `merge` (190-196, 204), and a
+quoted `--git-dir=` judged by its target and not by cwd's branch (197), are denied; all nine allow
 with 0.72.0's module swapped in, and no other row changes. Controls: a feature push from `main` (198),
 a commit whose message says push (199), a memory-only push (200), a `-C` path with an escaped space or
 quoted in part, whose diff is read in that repo (201, 202), and an unclosed quote (203).

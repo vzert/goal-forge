@@ -86,8 +86,9 @@ FORCE_FLAG_RE = re.compile(r"(^|\s)(-f|--force|--force-with-lease(=\S*)?|--force
 # definitions of it is how the regex and the token parse came to disagree. The alternatives start
 # with different characters, and the bare-token fallback (an unclosed quote) applies only where no
 # whole word fits, so each option has one reading and a long line cannot backtrack.
-_SHELL_WORD = (r"(?:\"(?:[^\"\\]|\\.)*\"|'[^']*'|\\.|\$\([^()]*\)|\$(?!\([^()]*\))|[^\s\"'\\$])+"
-               r"(?=\s|$)")
+_SUBST = r"\$\([^()]*\)|\$(?!\([^()]*\))"  # one level of $(...), whose own quotes and spaces are inside
+_DQUOTED = r"\"(?:" + _SUBST + r"|[^\"\\$]|\\.)*\""
+_SHELL_WORD = r"(?:" + _DQUOTED + r"|'[^']*'|\\.|" + _SUBST + r"|[^\s\"'\\$])+(?=\s|$)"
 _SHELL_WORD_RE = re.compile(_SHELL_WORD, re.S)
 _GIT_ARG = r"(?:" + _SHELL_WORD + r"|(?!" + _SHELL_WORD + r")\S+)"
 _GIT_GLOBAL_OPT = (
@@ -329,7 +330,7 @@ _SHELL_SEPARATORS = ("&&", "||", ";", "|", "&", ">", "<")
 _SEPARATOR_RE = re.compile(r"(&&|\|\||[;|&<>])")
 
 
-_QUOTED_PIECE_RE = re.compile(r"\"((?:[^\"\\]|\\.)*)\"|'([^']*)'|\\([\s\"'])", re.S)
+_QUOTED_PIECE_RE = re.compile(r"(" + _DQUOTED + r")|'([^']*)'|\\([\s\"'])", re.S)
 
 
 def _word_at(toks, k):
@@ -344,7 +345,7 @@ def _word_at(toks, k):
 def _unquote(word):
     """The word without its quotes, wherever they sit (`"/a b"/c`). A backslash is dropped only
     before a space or a quote: `C:\\repo` keeps its own."""
-    out = _QUOTED_PIECE_RE.sub(lambda m: next((g for g in m.groups() if g is not None), ""), word)
+    out = _QUOTED_PIECE_RE.sub(lambda m: m.group(1)[1:-1] if m.group(1) else m.group(2) or m.group(3) or "", word)
     return out if out != word else word.strip("\"'")
 
 
