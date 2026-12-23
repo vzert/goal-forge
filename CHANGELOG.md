@@ -20,7 +20,7 @@ version bump are never delivered to already-installed users.
   (the session that wrote this fix left out), none stopped being seen and 12 began to be: 5 pushes, one of
   them to `main`, 6 merges, and 1 note that quotes such a command as text, which this hook reads like any other.
   Not covered: a value with escaped quotes inside a double-quoted `bash -c "..."`, `$(...)` inside another
-  `$(...)`, and git aliases.
+  `$(...)` or with parentheses in its text, and git aliases.
 
 ## [0.72.0] - 2026-12-21
 
