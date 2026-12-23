@@ -79,7 +79,18 @@ FORCE_FLAG_RE = re.compile(r"(^|\s)(-f|--force|--force-with-lease(=\S*)?|--force
 # push` read as a push. An option not on this list still makes the command classify as None — the
 # same fail direction as before, now narrower. A leading `VAR=val` needs nothing: search() already
 # finds `git` anywhere in the line.
-_GIT_ARG = r"(?:\"[^\"]*\"|'[^']*'|\S+)"
+# The value of such an option is ONE shell word, and a word can hold spaces: `user.name="Ana Paz"`,
+# `/a\ b`, `$(git config user.name)`. Until 0.72.1 only a word that STARTED with its quote was read
+# whole, so `git -c user.name="Ana Paz" push origin main` was not seen as a push at all and ran with
+# no review, from any branch (p-f78afc0f5a). git_calls() reads the word with this same pattern: two
+# definitions of it is how the regex and the token parse came to disagree. The alternatives start
+# with different characters, and the bare-token fallback (an unclosed quote) applies only where no
+# whole word fits, so each option has one reading and a long line cannot backtrack.
+_SUBST = r"\$\([^()]*\)|\$(?!\([^()]*\))"  # one level of $(...), whose own quotes and spaces are inside
+_DQUOTED = r"\"(?:" + _SUBST + r"|[^\"\\$]|\\.)*\""
+_SHELL_WORD = r"(?:" + _DQUOTED + r"|'[^']*'|\\.|" + _SUBST + r"|[^\s\"'\\$])+(?=\s|$)"
+_SHELL_WORD_RE = re.compile(_SHELL_WORD, re.S)
+_GIT_ARG = r"(?:" + _SHELL_WORD + r"|(?!" + _SHELL_WORD + r")\S+)"
 _GIT_GLOBAL_OPT = (
     r"(?:-C\s+" + _GIT_ARG + r"|-c\s+" + _GIT_ARG +
     r"|--(?:git-dir|work-tree|namespace|super-prefix|config-env)(?:=" + _GIT_ARG + r"|\s+" + _GIT_ARG + r")"
@@ -89,13 +100,13 @@ _GIT_GLOBAL_OPT = (
     r"|--no-lazy-fetch|--no-advice)"
 )
 _GIT_PREFIX = r"\bgit(?:\s+" + _GIT_GLOBAL_OPT + r")*\s+"
-PUSH_RE = re.compile(_GIT_PREFIX + r"push\b")
+PUSH_RE = re.compile(_GIT_PREFIX + r"push\b", re.S)
 GH_MERGE_RE = re.compile(r"\bgh\s+pr\s+merge\b")
 # `merge(?![\w-])`, not `merge\b`: \b also stops at the hyphen, so the read-only `git merge-base`
 # (and merge-tree/merge-file) classified as a merge and the precheck denied it (measured
 # 2026-10-05 in live transcripts). git_calls() already compares the whole token, so only the regex
 # needed this.
-GIT_MERGE_RE = re.compile(_GIT_PREFIX + r"merge(?![\w-])")
+GIT_MERGE_RE = re.compile(_GIT_PREFIX + r"merge(?![\w-])", re.S)
 DEPLOY_RE = re.compile(
     r"\bwrangler\s+deploy\b"
     r"|\bvercel\b[^\n]*--prod\b"
@@ -319,12 +330,31 @@ _SHELL_SEPARATORS = ("&&", "||", ";", "|", "&", ">", "<")
 _SEPARATOR_RE = re.compile(r"(&&|\|\||[;|&<>])")
 
 
+_QUOTED_PIECE_RE = re.compile(r"(" + _DQUOTED + r")|'([^']*)'|\\([\s\"'])", re.S)
+
+
+def _word_at(toks, k):
+    """-> (word, index of its last token): the shell word that starts at toks[k], rejoined when the
+    whitespace split cut it. An unclosed quote gives the one token back."""
+    if not re.search(r"[\"'\\]|\$\(", toks[k]):
+        return toks[k], k
+    m = _SHELL_WORD_RE.match(" ".join(toks[k:]))
+    return (m.group(), k + m.group().count(" ")) if m else (toks[k], k)
+
+
+def _unquote(word):
+    """The word without its quotes, wherever they sit (`"/a b"/c`). A backslash is dropped only
+    before a space or a quote: `C:\\repo` keeps its own."""
+    out = _QUOTED_PIECE_RE.sub(lambda m: m.group(1)[1:-1] if m.group(1) else m.group(2) or m.group(3) or "", word)
+    return out if out != word else word.strip("\"'")
+
+
 def git_calls(command, sub, cwd):
     """-> [(repo_dir, args), ...] for every `git [global options] <sub> ...` in `command`.
 
     repo_dir is `cwd` with every `-C <dir>` applied in order, the way git applies them (a relative
-    -C resolves against the previous one; a quoted path with spaces is rejoined). Before 0.45.0 the
-    branch/diff checks below always used the HOOK's cwd, so `git -C /other/repo push origin main`
+    -C resolves against the previous one; a value with spaces is rejoined, _word_at). Before 0.45.0
+    the branch/diff checks below always used the HOOK's cwd, so `git -C /other/repo push origin main`
     was judged against whatever repo the session happened to sit in, and only the first push of a
     chained `git push origin feat && git push origin main` was ever looked at. args stops at the
     first shell separator or redirection, attached or not (`main&&echo`, `main;echo`, `main>out`),
@@ -342,20 +372,17 @@ def git_calls(command, sub, cwd):
         while j < len(toks):
             o = toks[j]
             if o in _GIT_OPTS_WITH_ARG and j + 1 < len(toks):
-                k = j + 1
-                arg = toks[k]
-                q = arg[:1]
-                if q in ("'", '"') and not (len(arg) > 1 and arg.endswith(q)):
-                    while k + 1 < len(toks) and not toks[k].endswith(q):
-                        k += 1
-                        arg += " " + toks[k]
+                arg, k = _word_at(toks, j + 1)
                 if o == "-C":
-                    arg = os.path.expanduser(arg.strip("\"'"))
+                    arg = os.path.expanduser(_unquote(arg))
                     d = os.path.join(d or os.getcwd(), arg)
                 j = k + 1
                 continue
-            if o in _GIT_FLAGS or ("=" in o and o.split("=", 1)[0] in _GIT_OPTS_WITH_ARG + ("--exec-path",)):
+            if o in _GIT_FLAGS:
                 j += 1
+                continue
+            if "=" in o and o.split("=", 1)[0] in _GIT_OPTS_WITH_ARG + ("--exec-path",):
+                j = _word_at(toks, j)[1] + 1
                 continue
             break
         if j < len(toks) and toks[j] == sub:

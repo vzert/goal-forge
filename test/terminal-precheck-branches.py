@@ -1270,6 +1270,58 @@ case("189-no-spec-deny-says-bash-write-does-not-count-DENY", lambda: _deny_reaso
     lambda: run_hook(make_repo("189", None, None), "git merge feature/x",
                      transcript([{"skill": "goalspec:goalspec"}], "189"), session_id=SID)))
 
+# 0.72.1 (p-f78afc0f5a): the value of a git global option is one shell word, and only a word that
+# STARTED with its quote was read whole: `git -c user.name="Ana Paz" push origin main` was no push at
+# all, from any branch.
+def _worded(name, command, feature=True, local=None):
+    def fn():
+        work = make_repo(name, None, local or {"src/app.js": "code"})
+        if feature:
+            make_feature_branch(work)
+        return run_hook(work, command, transcript([{"text": SPEC_TEXT}], name))
+    return fn
+
+
+case("190-quoted-value-push-main-from-feature-DENY", _worded(
+    "190", 'git -c user.name="Ana Paz" push origin main'))
+case("191-quoted-value-push-main-from-main-DENY", _worded(
+    "191", 'git -c user.name="Ana Paz" push origin main', feature=False))
+# The field shape: a push to main in a real transcript that the parser did not see.
+case("192-credential-helper-push-main-DENY", _worded(
+    "192", "git -c credential.helper= -c credential.helper='!gh auth git-credential' push origin main"))
+case("193-quoted-value-merge-DENY", _worded(
+    "193", "git -c user.name='Ana Paz' -c user.email=a@b.c merge --no-commit feature/x"))
+case("194-escaped-space-value-push-main-DENY", _worded(
+    "194", "git -c user.name=Ana\\ Paz push origin main"))
+case("195-substitution-value-push-main-DENY", _worded(
+    "195", "git -c user.name=$(git config user.name) push origin main"))
+case("196-separator-inside-value-push-main-DENY", _worded(
+    "196", 'git -c user.name="Ana & Paz" push origin main'))
+# The regex already saw this one; the token parse did not, so it judged cwd's branch, not `main`.
+case("197-quoted-git-dir-push-main-from-feature-DENY", _worded(
+    "197", 'git --git-dir="/a b/.git" push origin main'))
+# Controls. 198 sits on main, so a push the regex sees and the token parse loses would be denied.
+case("198-quoted-value-feature-push-from-main-ALLOW", _worded(
+    "198", 'git -c user.name="Ana Paz" push origin feature/x', feature=False))
+case("199-quoted-value-commit-that-says-push-ALLOW", _worded(
+    "199", 'git -c user.name="Ana Paz" commit -m "push and merge"', feature=False))
+case("200-quoted-value-memory-only-push-main-ALLOW", _worded(
+    "200", 'git -c user.name="Ana Paz" push origin main', feature=False,
+    local={"memory/x.md": "notes"}))
+# -C with the space escaped, or quoted only in part: the diff is read in that repo, not in cwd.
+case("201-escaped-space-dash-C-memory-only-ALLOW", lambda: run_hook(
+    _nonrepo("201"), "git -C " + _space_repo("201").replace(" ", "\\ ") + " push origin main",
+    transcript([{"text": SPEC_TEXT}], "201")))
+case("202-part-quoted-dash-C-memory-only-ALLOW", lambda: run_hook(
+    _nonrepo("202"), 'git -C "' + os.path.dirname(_space_repo("202")) + '/with space"/. push origin main',
+    transcript([{"text": SPEC_TEXT}], "202")))
+# Quotes inside a quoted $(...) do not close the outer ones.
+case("204-quotes-inside-quoted-substitution-push-main-DENY", _worded(
+    "204", 'git -c user.name="$(echo "Ana Paz")" push origin main'))
+# An unclosed quote still reads as before: the push after it is seen.
+case("203-unclosed-quote-value-push-main-DENY", _worded(
+    "203", 'git -c user.name="Ana push origin main'))
+
 
 def run_hook_raw(payload):
     out = subprocess.run([BASH, HOOK], input=json.dumps(payload),
