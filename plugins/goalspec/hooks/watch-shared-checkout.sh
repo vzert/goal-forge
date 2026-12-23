@@ -17,7 +17,7 @@ INPUT=$(cat)
 
 # Nothing to say in most calls: leave before python starts (lib/fast_exit.sh; on any doubt, go on).
 . "${0%/*}/lib/fast_exit.sh" 2>/dev/null
-gs_payload_without_checkpoint 2>/dev/null && exit 0
+gs_payload_without_checkpoint_spec 2>/dev/null && exit 0
 
 [ "${GOAL_SHARED_CHECKOUT:-}" = "0" ] && exit 0
 

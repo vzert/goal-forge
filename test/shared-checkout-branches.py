@@ -146,6 +146,24 @@ def again(third):
     return run
 
 
+def starts(content, path=None, escape=False):
+    """Does the filter of lib/fast_exit.sh let python start? The module python loads is a stub that always
+    answers, so `note` means python ran and `silent` that the hook left before it."""
+    def run(plugin):
+        w = World()
+        stub = os.path.join(w.d, "stub")
+        os.makedirs(os.path.join(stub, "hooks", "lib"))
+        with open(os.path.join(stub, "hooks", "lib", "shared_checkout.py"), "w", encoding="utf-8") as fh:
+            fh.write('def answer(data):\n    return {"systemMessage": "ran", "hookSpecificOutput":'
+                     ' {"hookEventName": "PostToolUse", "additionalContext": "ran"}}\n')
+        body = json.dumps({"tool_name": "Write", "tool_input": {
+            "file_path": path or "/p/.goalspec/checkpoint-x.md", "content": content}})
+        if escape:
+            body = body.replace("G", "\\u0047")
+        return fire(plugin, body, {"CLAUDE_PLUGIN_ROOT": stub})
+    return run
+
+
 CASES = [
     ("01-other-session-note", says_it_all, "note"),
     ("02-alone-silent", lambda p: World().spec(p), "silent"),
@@ -160,8 +178,8 @@ CASES = [
     ("11-other-directory-gone-silent", other("gone"), "silent"),
     ("12-no-repository-silent", no_repo, "silent"),
     ("13-edit-note", other(tool="Edit"), "note"),
-    ("14-not-a-checkpoint-silent", other(path=os.path.join("docs", "checkpoint-notes.md")), "silent"),
-    ("15-checkpoint-without-spec-silent", other(content="progress"), "silent"),
+    ("14-not-a-checkpoint-silent", other(path=os.path.join("docs", ".goalspec", "checkpoint.md.bak")), "silent"),
+    ("15-checkpoint-without-spec-silent", other(content="progress on the Goal-spec"), "silent"),
     ("16-inside-a-subagent-silent", other(agent_id="x"), "silent"),
     ("17-before-the-write-silent", other(event="PreToolUse"), "silent"),
     ("18-said-once-silent", again(False), "silent"),
@@ -169,8 +187,18 @@ CASES = [
     ("20-turned-off-silent", other(env={"GOAL_SHARED_CHECKOUT": "0"}), "silent"),
     ("21-malformed-stdin-silent", lambda p: fire(p, "not json checkpoint {{{"), "silent"),
     ("22-no-transcript-silent", other(transcript_path="/nope/x.jsonl"), "silent"),
+    ("23-spec-in-other-case-note", other(content=SPEC.replace("Goal-spec", "GOAL-SPEC")), "note"),
+    # What starts python: 24 to 26b are `note` with the filter that looked only for the word checkpoint.
+    ("24-text-says-checkpoint-no-python-silent", starts("the checkpoint of a Goal-spec", "/p/a.md"), "silent"),
+    ("25-progress-in-checkpoint-no-python-silent", starts("progress"), "silent"),
+    ("26-goalspec-dir-other-file-no-python-silent", starts("checkpoint", "/p/.goalspec/note.md"), "silent"),
+    ("26b-spec-elsewhere-names-one-no-python-silent", starts(SPEC + ".goalspec/checkpoint-x.md", "/p/a.md"), "silent"),
+    ("27-spec-in-checkpoint-python-note", starts(SPEC), "note"),
+    ("28-windows-path-python-note", starts(SPEC, "C:\\p\\.goalspec\\checkpoint-x.md"), "note"),
+    ("29-escaped-letters-python-note", starts(SPEC, escape=True), "note"),
 ]
 
+FAST = os.path.join("hooks", "lib", "fast_exit.sh")
 LIB, HOOK = os.path.join("hooks", "lib", "shared_checkout.py"), os.path.join("hooks", "watch-shared-checkout.sh")
 MUTATIONS = [
     ("idle sessions count", LIB, "age <= LIVE_SECONDS and", ""),
@@ -188,6 +216,13 @@ MUTATIONS = [
     ("never remembered", LIB, "if sid not in told]", "]"),
     ("told about one, told about all", LIB, "if sid not in told]", "if not told]"),
     ("the human is not told", LIB, '"systemMessage":', '"message":'),
+    ("filter: the word is enough", HOOK, "gs_payload_without_checkpoint_spec", "gs_payload_without_checkpoint"),
+    ("filter: no spec asked", FAST, "[Gg][Oo][Aa][Ll]-[Ss][Pp][Ee][Cc]", ""),
+    ("filter: any file written", FAST, '    *) return 0 ;;\n  esac\n  case "$INPUT" in *[Gg]', '    *) return 1 ;;\n  esac\n  case "$INPUT" in *[Gg]'),
+    ("filter: the path is not read", FAST, "gs_field file_path || return 1", "return 1"),
+    ("filter: one case only", FAST, "[Gg][Oo][Aa][Ll]-[Ss][Pp][Ee][Cc]", "Goal-spec"),
+    ("filter: one separator only", FAST, "*.goalspec[/\\\\]*checkpoint*", "*.goalspec/*checkpoint*"),
+    ("filter: escapes ignored", FAST, "    ''|*'\\u00'*) return 1 ;;\n    *.goal", "    *.goal"),
     ("off switch dead", HOOK, '= "0" ] && exit 0', '= "0" ] && true'),
 ]
 

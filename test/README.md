@@ -1499,8 +1499,9 @@ sessions — still open.
 For `hooks/watch-shared-checkout.sh` and `hooks/lib/shared_checkout.py`. Each case builds a real repository
 and synthetic transcripts whose file times it sets. It covers when the notice comes (another session, or its
 subagent, wrote in the last 15 minutes from the same checkout), when it does not (alone, idle, in another
-worktree, not a checkpoint, no spec, already told, turned off), and what it says. It cannot show that an agent
-then moves to a worktree.
+worktree, not a checkpoint, no spec, already told, turned off), and what it says. Cases 24 to 29 put a stub in
+place of the module to see whether python starts: only for a write to a checkpoint whose payload says Goal-spec,
+or on a doubt (a Windows path, an escaped letter). It cannot show that an agent then moves to a worktree.
 
 ```
 python3 test/shared-checkout-branches.py
