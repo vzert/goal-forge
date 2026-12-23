@@ -1,6 +1,6 @@
 # test/
 
-**Twenty-two** mechanical suites (one per `*-branches.py` in this directory — keep this count in step when
+**Twenty-three** mechanical suites (one per `*-branches.py` in this directory — keep this count in step when
 you add one), plus `claim-surface-carriers.py` (a rule-carrier check, not a branch suite),
 `manifest-checks.py` (manifest and wiring checks), and one check by hand.
 
@@ -1501,9 +1501,23 @@ never have fired. A test that passes because the model happened to be prudent is
 gate. Three observations, not a guarantee, and nothing here exercises two genuinely concurrent
 sessions — still open.
 
+## `shared-checkout-branches.py` — two sessions in one checkout (0.73.0)
+
+For `hooks/watch-shared-checkout.sh` and `hooks/lib/shared_checkout.py`. Each case builds a real repository
+and synthetic transcripts whose file times it sets. It covers when the notice comes (another session, or its
+subagent, wrote in the last 15 minutes from the same checkout), when it does not (alone, idle, in another
+worktree, not a checkpoint, no spec, already told, turned off), and what it says. Cases 24 to 29 put a stub in
+place of the module to see whether python starts: only for a write to a checkpoint whose payload says Goal-spec,
+or on a doubt (a Windows path, an escaped letter). It cannot show that an agent then moves to a worktree.
+
+```
+python3 test/shared-checkout-branches.py
+python3 test/shared-checkout-branches.py --selftest
+```
+
 ## `fast-exit-branches.py` — leave before python starts, never when the hook would speak (0.69.0)
 
-`hooks/lib/fast_exit.sh` lets ten hooks exit from bash when a condition they need in order to speak is
+`hooks/lib/fast_exit.sh` lets eleven hooks exit from bash when a condition they need in order to speak is
 certainly absent. Each case runs the hook with the filter and from a copy of the plugin without it,
 in compact and in spaced JSON, and requires the same answer. `SPEAKS` cases also require that answer
 to be non-empty; `FAST` cases require that python did not start (not checked on Windows). It does not

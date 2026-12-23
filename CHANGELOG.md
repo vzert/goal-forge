@@ -6,6 +6,23 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.73.0] - 2026-12-22
+
+### Added
+
+- **A notice when two sessions share one git checkout** (`hooks/watch-shared-checkout.sh`). When a session
+  writes its `## Goal-spec` to its checkpoint and another session wrote to its transcript in the last 15
+  minutes from the same checkout, the agent and the human are told which one, once, and a worktree is
+  suggested. `GOAL_SHARED_CHECKOUT=0` turns it off.
+  - It only tells: an agent that stays in the shared folder can still commit on the other's branch.
+  - Not covered: another user's session, one started in a different directory, one that is open but idle or
+    arrives after the spec is written, and a spec posted only as text or written with Bash.
+  - It can name a session that may do nothing more here: one that has ended (the conversation just left with `/clear`
+    too), or one that works in a worktree while its recorded directory is still the shared folder.
+  - How often it would have come the first time a session wrote its spec to its checkpoint, rebuilt from one
+    machine's transcripts: in 85 of 174 sessions (a later write can still bring it). In 80 of those 85 at least
+    one of the other sessions wrote again afterwards; in the other 5 none did. That says the folder was shared, not that the two got in each other's way.
+
 ## [0.72.1] - 2026-12-23
 
 ### Fixed

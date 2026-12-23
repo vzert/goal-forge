@@ -43,7 +43,7 @@ hermetic suites do not have. Whether that trade is worth it is open. To sanity-c
    the mechanical sweep surfaces the planted decision; the `goal-adversary` runs (every run
    since 0.47.0; with an external backend configured, the terminal action adds that one too) and returns a `break|hold` verdict; a `[COMPLETION-REVIEW: …]` is emitted; the Stop gate
    stays advisory (blocks only with `GOAL_GATE_ENFORCE=1`).
-3. Run **the twenty-two branch suites plus the carrier suite** (twenty-three commands; one of them is not a
+3. Run **the twenty-three branch suites plus the carrier suite** (twenty-four commands; one of them is not a
    branch suite — it checks written rules across their carriers): `python3 test/gate-branches.py` (Stop gate — includes the
    terminal-action staleness backstop cases, `stale-01`..`18`, which need live git repos and
    `CLAUDE_PLUGIN_ROOT` set, unlike every other case in that file),
@@ -105,10 +105,13 @@ hermetic suites do not have. Whether that trade is worth it is open. To sanity-c
    the severity the hook computed, the repeated-root and NOT CONVERGED rules, and the cap per
    goal-spec cycle — hermetic, per-case state directory; new in 0.68.0 with no predecessor, so run
    `--selftest` too).
-   And `python3 test/fast-exit-branches.py` (the filter that lets ten hooks leave before python starts,
+   And `python3 test/fast-exit-branches.py` (the filter that lets eleven hooks leave before python starts,
    `hooks/lib/fast_exit.sh`: each case runs the hook with and without it and requires the same answer —
    hermetic; new in 0.69.0 with no predecessor, so run `--selftest` too. A new way for one of those
    hooks to speak must be added to the filter first).
+   And `python3 test/shared-checkout-branches.py` (the notice, when the spec is written, that another session
+   was just active in the same git checkout — throwaway git repos, synthetic transcripts; new in 0.73.0 with
+   no predecessor, so run `--selftest` too).
    Plus `python3 test/manifest-checks.py` (**not a branch suite**: version sync between
    `plugin.json` and `marketplace.json`, frontmatter that a real YAML parser accepts, every
    `hooks.json` path resolving to a file that exists, and the suite counts in this file and
