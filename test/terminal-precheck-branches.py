@@ -1322,6 +1322,33 @@ case("204-quotes-inside-quoted-substitution-push-main-DENY", _worded(
 case("203-unclosed-quote-value-push-main-DENY", _worded(
     "203", 'git -c user.name="Ana push origin main'))
 
+# 0.72.2: where a push ends. 205-206 passed with 0.72.1's module and 207-209 were denied (p-903411c5cc);
+# 210-216 are controls.
+case("205-redirected-push-names-no-branch-from-main-DENY", _worded(
+    "205", "git push -q origin 2>&1 | tail -3", feature=False))
+case("206-stderr-to-file-names-no-branch-from-main-DENY", _worded(
+    "206", "git push origin 2>/dev/null", feature=False))
+case("207-f-of-another-command-after-feature-push-ALLOW", _worded(
+    "207", "git push origin feature/x && gh api repos/o/r/pulls -f title=x"))
+case("208-f-of-another-command-on-the-next-line-ALLOW", _worded(
+    "208", "git push origin feature/x\ngh api repos/o/r/pulls -f title=x"))
+case("209-main-named-on-the-next-line-ALLOW", _worded(
+    "209", "git push origin feature/x\necho main"))
+case("210-force-after-the-redirection-DENY", _worded(
+    "210", "git push origin feature/x 2>&1 --force"))
+case("211-force-in-the-second-push-DENY", _worded(
+    "211", "git push origin feature/x; git push -f origin feature/x"))
+case("212-force-in-a-push-the-parse-cannot-rebuild-DENY", _worded(
+    "212", "echo $(git push -f origin feature/x)"))
+case("213-feature-push-with-redirection-from-main-ALLOW", _worded(
+    "213", "git push -u origin feature/x 2>&1 | tail -3", feature=False))
+case("214-branch-after-a-line-continuation-DENY", _worded(
+    "214", "git push origin \\\n  main"))
+case("215-force-after-both-streams-redirected-DENY", _worded(
+    "215", "git push origin feature/x &>out.txt -f"))
+case("216-second-push-the-parse-cannot-rebuild-from-main-DENY", _worded(
+    "216", "git push origin feature/x\nbash -c 'cd . && git push'", feature=False))
+
 
 def run_hook_raw(payload):
     out = subprocess.run([BASH, HOOK], input=json.dumps(payload),

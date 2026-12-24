@@ -6,6 +6,22 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.72.2] - 2026-12-23
+
+### Fixed
+
+- **The push precheck did not know where a push ends.**
+  - `git push origin 2>&1` or `git push origin 2>/dev/null` run on `main` passed with no review: the `2` was
+    read as the branch.
+  - A push of a feature branch was denied when another command on the line or below it had its own `-f`
+    (`gh api -f title=x`, `rm -f`), or named `main` (p-903411c5cc). A force flag now counts only in the push it
+    belongs to; for a push the parser cannot rebuild (`bash -c '... git push'`) it still counts anywhere.
+  - Such a push after another one is now judged by the current branch, so from `main` it is denied.
+  - Over 874 distinct real commands of one machine whose only terminal action is a push: judged as if run on a
+    feature branch, 36 stop being denied and none begins to be; as if run on `main`, 40 and 6, and 5 of those 6
+    only quote a push as text.
+  - Not covered: a branch written after the redirection (`git push 2>&1 origin main`).
+
 ## [0.72.1] - 2026-12-23
 
 ### Fixed

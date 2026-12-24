@@ -1220,7 +1220,7 @@ inside the working tree was tried first and broke every case, since `git add -A`
 repo's own object files as untracked content (a fixture bug, not a hook bug, but an easy one to
 reintroduce).
 
-188 cases cover: the `## Goal-spec` precondition (no spec → allow regardless of content, cases
+200 cases cover: the `## Goal-spec` precondition (no spec → allow regardless of content, cases
 01-02); the core policy (spec + no verdict → deny, + break → deny, + hold → allow, + waiver →
 allow, cases 03-06); content exemption (memory/docs/root-`*.md`-only → allow, mixed diff → deny,
 cases 07-10); branch scoping (a feature-branch push is out of scope unless `--force`, cases
@@ -1303,6 +1303,13 @@ quoted `--git-dir=` judged by its target and not by cwd's branch (197), are deni
 with 0.72.0's module swapped in, and no other row changes. Controls: a feature push from `main` (198),
 a commit whose message says push (199), a memory-only push (200), a `-C` path with an escaped space or
 quoted in part, whose diff is read in that repo (201, 202), and an unclosed quote (203).
+
+New in 0.72.2: where a push ends (cases 205-216). A push from `main` that names no branch before `2>&1`
+or `2>/dev/null` is denied (205, 206); with 0.72.1's module it passes. A feature push followed by another
+command with its own `-f`, or by a line that says main, is allowed (207-209); with 0.72.1's module it is
+denied. Controls: a force flag after a redirection (210, 215), in the second push (211) or in a push the
+token parse cannot rebuild (212; from `main`, 216, with no flag), a redirected feature push from `main` (213), and a branch after a line
+continuation (214).
 
 ```sh
 python3 test/terminal-precheck-branches.py

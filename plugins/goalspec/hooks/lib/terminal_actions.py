@@ -326,8 +326,10 @@ _GIT_FLAGS = ("--no-pager", "--paginate", "-p", "-P", "--bare", "--no-replace-ob
               "--icase-pathspecs", "--no-optional-locks", "--no-lazy-fetch", "--no-advice")
 # (bare `--exec-path` is absent on purpose: without `=` git prints its path and exits, so
 # `git --exec-path push` never pushes. `--exec-path=<dir>` is accepted through the `=` rule below.)
-_SHELL_SEPARATORS = ("&&", "||", ";", "|", "&", ">", "<")
-_SEPARATOR_RE = re.compile(r"(&&|\|\||[;|&<>])")
+_SHELL_SEPARATORS = ("&&", "||", ";", "|", "&")
+# A redirection keeps its descriptor: `2>&1` read as `2` and `>` made `git push origin 2>&1` a push to a
+# branch named 2, so it passed from main (until 0.72.2).
+_SEPARATOR_RE = re.compile(r"(&&|\|\||(?:(?<!\S)\d+)?[<>]|[;|&])")
 
 
 _QUOTED_PIECE_RE = re.compile(r"(" + _DQUOTED + r")|'([^']*)'|\\([\s\"'])", re.S)
@@ -357,12 +359,15 @@ def git_calls(command, sub, cwd):
     the branch/diff checks below always used the HOOK's cwd, so `git -C /other/repo push origin main`
     was judged against whatever repo the session happened to sit in, and only the first push of a
     chained `git push origin feat && git push origin main` was ever looked at. args stops at the
-    first shell separator or redirection, attached or not (`main&&echo`, `main;echo`, `main>out`),
-    so a trailing command is never read as the push target. `--git-dir`/`--work-tree` are skipped,
-    not resolved: a push that names only those is judged against cwd, as before.
+    first shell separator, attached or not (`main&&echo`, `main;echo`), or at the end of the line, so a
+    trailing command is never read as part of the push. After a redirection (`main>out`, `2>&1`) only
+    flags are kept: its target is not a branch, and a `--force` written there still counts.
+    `--git-dir`/`--work-tree` are skipped, not resolved: a push that names only those is judged against
+    cwd, as before.
     Split on whitespace, not shlex, on purpose: an unbalanced quote (a heredoc in the same command)
     would make shlex raise, and every caller fails open, so a raise would silently ALLOW the push."""
-    toks = _SEPARATOR_RE.sub(r" \1 ", command or "").split()
+    lines = (command or "").replace("\\\n", " ").replace("\n", " ; ")
+    toks = _SEPARATOR_RE.sub(r" \1 ", lines).split()
     calls = []
     for i, t in enumerate(toks):
         t = t.lstrip("\"'(")  # `bash -c "git push ..."`, `(git push ...)`
@@ -386,11 +391,17 @@ def git_calls(command, sub, cwd):
                 continue
             break
         if j < len(toks) and toks[j] == sub:
-            args = []
-            for a in toks[j + 1:]:
-                if a in _SHELL_SEPARATORS:
+            args, redirected = [], False
+            for n in range(j + 1, len(toks)):
+                a = toks[n]
+                if a[-1] in "<>":
+                    redirected = True
+                elif a == "&" and (toks[n - 1][-1] in "<>" or toks[n + 1:n + 2] == [">"]):
+                    continue  # the `&` of `2>&1` or of `&>out`, not a background job
+                elif a in _SHELL_SEPARATORS:
                     break
-                args.append(a.strip("\"'").rstrip(")"))  # `"main"`, `'+feat'`, `...main")`
+                elif not redirected or a.startswith("-"):
+                    args.append(a.strip("\"'").rstrip(")"))  # `"main"`, `'+feat'`, `...main")`
             calls.append((d, args))
     return calls
 
@@ -471,12 +482,14 @@ def is_terminal(command, cwd, seen=None):
             return True, other, other == "merge" and len(kinds) == 1
     kind = "push"
     if kind == "push":
-        if FORCE_FLAG_RE.search(command):
-            return True, kind, True
         calls = git_calls(command, "push", cwd)
-        if not calls:  # classify() saw a push the token parse could not rebuild: judge cwd
-            branch = current_branch(cwd)
-            return bool(branch and branch in protected_branches(cwd)), kind, True
+        # classify() saw a push the token parse could not rebuild (`bash -c 'git push'`): judge cwd, and
+        # count a force flag anywhere in the command. For a rebuilt push the flag is read in its own args
+        # (push_targets, below): until 0.72.2 the whole command was always searched, and the `-f` of
+        # `gh api -f title=x` made a feature push before it a forced one (p-903411c5cc).
+        if len(PUSH_RE.findall(command)) > len(calls):
+            if FORCE_FLAG_RE.search(command) or current_branch(cwd) in protected_branches(cwd):
+                return True, kind, True
         for repo, args in calls:
             if not os.path.isdir(repo or ""):
                 # `-C "$VAR"` or a path that does not exist here: the branch cannot be read, so
