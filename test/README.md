@@ -1220,7 +1220,7 @@ inside the working tree was tried first and broke every case, since `git add -A`
 repo's own object files as untracked content (a fixture bug, not a hook bug, but an easy one to
 reintroduce).
 
-214 cases cover: the `## Goal-spec` precondition (no spec → allow regardless of content, cases
+216 cases cover: the `## Goal-spec` precondition (no spec → allow regardless of content, cases
 01-02); the core policy (spec + no verdict → deny, + break → deny, + hold → allow, + waiver →
 allow, cases 03-06); content exemption (memory/docs/root-`*.md`-only → allow, mixed diff → deny,
 cases 07-10); branch scoping (a feature-branch push is out of scope unless `--force`, cases
@@ -1304,13 +1304,14 @@ with 0.72.0's module swapped in, and no other row changes. Controls: a feature p
 a commit whose message says push (199), a memory-only push (200), a `-C` path with an escaped space or
 quoted in part, whose diff is read in that repo (201, 202), and an unclosed quote (203).
 
-New in 0.72.2: where a push ends (cases 205-230). Nine rows change with 0.72.1's module swapped in, and no
+New in 0.72.2: where a push ends (cases 205-232). Nine rows change with 0.72.1's module swapped in, and no
 other. Six pass there and are denied now: a push from `main` that names no branch before `2>&1` or
 `2>/dev/null` (205, 206), a second push the token parse cannot rebuild, from `main` (216), a quoted `-f` or a
 `main` after a redirection (224, 226), and the value of `-o` read as the remote (228). Three are denied there
 and pass now: a feature push followed by another command with its own `-f`, or by a line that says main
 (207-209). The rest are controls, most of them a flag or a branch after a separator that is not one: inside
-`$(...)`, backticks or quotes, escaped, or in `>|`.
+`$(...)`, backticks or quotes, escaped, or in `>|`; 231 and 232 are feature pushes followed by a line that
+names `main`.
 
 ```sh
 python3 test/terminal-precheck-branches.py

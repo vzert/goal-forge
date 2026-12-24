@@ -360,6 +360,22 @@ def _end_unsure(raw):
     return any(c in t for t in raw for c in "(`\\") or any(t.count(q) % 2 for t in raw for q in "\"'")
 
 
+def _still_open(state, word):
+    """The quotes, backticks and parentheses open after `word`, given those open before it, outermost first."""
+    prev = ""
+    for c in word:
+        top = state[-1:]
+        if prev == "\\" and top != "'":
+            prev = ""
+            continue
+        if c == top or (c == ")" and top == "("):
+            state = state[:-1]
+        elif top != "'" and (c in "\"`" or (c == "'" and top != '"') or (c == "(" and (top != '"' or prev == "$"))):
+            state += c
+        prev = c
+    return state
+
+
 def git_calls(command, sub, cwd):
     """-> [(repo_dir, args), ...]: _git_calls without its third value."""
     return [(d, args) for d, args, _ in _git_calls(command, sub, cwd)]
@@ -368,16 +384,16 @@ def git_calls(command, sub, cwd):
 def _git_calls(command, sub, cwd):
     """-> [(repo_dir, args, unsure), ...] for every `git [global options] <sub> ...` in `command`. `unsure`
     is None when the args are known whole. When they may not be (_end_unsure), what follows may belong to
-    this call too, and `unsure` holds the args before the first redirection or newline: a second reading
-    to judge.
+    this call too, and `unsure` holds the args before the first redirection: a second reading to judge.
 
     repo_dir is `cwd` with every `-C <dir>` applied in order, the way git applies them (a relative
     -C resolves against the previous one; a value with spaces is rejoined, _word_at). Before 0.45.0
     the branch/diff checks below always used the HOOK's cwd, so `git -C /other/repo push origin main`
     was judged against whatever repo the session happened to sit in, and only the first push of a
     chained `git push origin feat && git push origin main` was ever looked at. args stops at the
-    first shell separator, attached or not (`main&&echo`, `main;echo`), or at the end of a line that
-    leaves no quote open, so a trailing command is not read as part of the push. A redirection
+    first shell separator, attached or not (`main&&echo`, `main;echo`), at a comment, or at the end of a
+    line that leaves no quote open (_still_open) or has a redirection, so a trailing command is not read as
+    part of the push. A redirection
     (`main>out`, `2>&1`) is left out with its target, and what follows it is read: the shell takes
     `git push origin 2>&1 main` as a push of main.
     `--git-dir`/`--work-tree` are skipped, not resolved: a push that names only those is judged against
@@ -409,28 +425,29 @@ def _git_calls(command, sub, cwd):
                 continue
             break
         if j < len(toks) and toks[j] == sub:
-            args, raw, target, cut = [], [], False, None  # target: the next word is a redirection's, not the push's
+            args, raw, state, target, cut = [], [], "", False, None  # target: the next word is a redirection's, not the push's
             n = j
             while n + 1 < len(toks):
                 n += 1
                 a = toks[n]
                 if a == _END_OF_LINE:
-                    if not _end_unsure(raw):
+                    if not state or cut is not None:
                         break
-                    cut = len(args) if cut is None else cut
                 elif _REDIRECT_RE.match(a):
                     target, cut = True, len(args) if cut is None else cut
                 elif a == "&" and (_REDIRECT_RE.match(toks[n - 1]) or toks[n + 1:n + 2] == [">"]):
                     continue  # the `&` of `2>&1` or of `&>out`, not a background job
-                elif a in _SHELL_SEPARATORS:
+                elif a in _SHELL_SEPARATORS or (a[0] == "#" and not state):
                     break
                 elif target:
                     target = False
                     raw.append(a)
+                    state = _still_open(state, a)
                 elif sub == "push" and a in ("-o", "--push-option") and n + 1 < len(toks):
                     n = _word_at(toks, n + 1)[1]  # its value is not a branch, and may hold a separator
                 else:
                     raw.append(a)
+                    state = _still_open(state, a)
                     args.append(a.strip("\"'").rstrip(")"))  # `"main"`, `'+feat'`, `...main")`
             calls.append((d, args, args[:cut] if _end_unsure(raw) else None))
     return calls

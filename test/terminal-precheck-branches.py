@@ -1376,6 +1376,10 @@ case("229-substitution-after-a-redirection-from-main-DENY", _worded(
     "229", "git push >out.txt $(git remote | head -1)", feature=False))
 case("230-push-option-with-a-separator-then-a-line-from-main-DENY", _worded(
     "230", 'git push -o "a;b"\necho "$(date)"', feature=False))
+case("231-computed-branch-then-a-pr-against-main-ALLOW", _worded(
+    "231", 'git push -u origin "$(git branch --show-current)" 2>&1\ngh pr create --base main --title x'))
+case("232-comment-with-an-apostrophe-then-main-ALLOW", _worded(
+    "232", "git push -u origin feature/x 2>&1 # don't join yet\ngit diff main"))
 
 
 def run_hook_raw(payload):
