@@ -26,6 +26,7 @@ version bump are never delivered to already-installed users.
     feature branch, 36 stop being denied and none begins to be; as if run on `main`, 34 and 8, and 7 of those 8
     only quote a push as text.
   - Not covered: from `main`, a remote computed with `$(...)` or backticks.
+
 ## [0.72.1] - 2026-12-23
 
 ### Fixed
