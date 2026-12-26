@@ -1,6 +1,6 @@
 # test/
 
-**Twenty-three** mechanical suites (one per `*-branches.py` in this directory — keep this count in step when
+**Twenty-four** mechanical suites (one per `*-branches.py` in this directory — keep this count in step when
 you add one), plus `claim-surface-carriers.py` (a rule-carrier check, not a branch suite),
 `manifest-checks.py` (manifest and wiring checks), and one check by hand.
 
@@ -1400,6 +1400,12 @@ terminal action and confirm the 4b ratify gate fires, the sweep surfaces a plant
 adversary returns a `break|hold`, and a `[COMPLETION-REVIEW: …]` is emitted.
 
 ---
+
+## `compact-state-branches.py` — what an open run keeps through a compaction (0.76.0)
+
+`python3 test/compact-state-branches.py` (and `--selftest`). Drives `hooks/save-before-compact.sh` with synthetic
+transcripts, reads the copy it leaves, and then runs `hooks/announce-checkpoint-name.sh` as Claude Code does after the
+compaction. Hermetic: per-case HOME, state directory and project. Not covered: that the agent reads the copy.
 
 ## `announce-checkpoint-branches.py` — the SessionStart name announcement
 

@@ -6,6 +6,18 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.76.0] - 2026-12-26
+
+### Added
+
+- **An open run survives a compaction even with no checkpoint.** A `PreCompact` hook (`save-before-compact.sh`)
+  copies from the transcript, word for word, the goal-spec, the user's last messages, their answers, the
+  questions with no answer and the background tasks that had not come back, into the session's run directory. It
+  tells the summary to keep where that file is, and the `SessionStart` hook sends the agent to it afterwards.
+  Silent when no goalspec run is open. It works for `/compact` and for automatic compaction, and it never blocks
+  one: Claude Code skips a blocked compaction without telling the agent, and near the context limit the request
+  fails. What was not observed yet: an agent going on after a real compaction with this copy.
+
 ## [0.75.0] - 2026-12-26
 
 ### Changed
