@@ -485,8 +485,8 @@ turn end (fail-open). Stuck on a residual break you've judged non-actionable?
 `[GOAL-CLOSE-WAIVED reason=<≥20 chars>]` is the honest close — usable by the agent itself, not only
 a human operator. Since v0.77.0 the agent first lists each blocking finding as false, fixed, accepted or not checked,
 with its evidence; the verdict stays a `break`. Before a push, merge, deploy or delete, accepting it is your decision:
-in an interactive session a hook denies the command if you have said nothing since the break arrived. It checks that
-you spoke, not what you said.
+in an interactive session a hook denies the command if you have said nothing since the break arrived. A message from
+another agent, a compaction summary or a bare slash command is not your word. It checks that you spoke, not what you said.
 
 Since v0.49.1 a `break` takes a BLOCKING finding: a success criterion that fails, a false claim, harm
 or a hole inside the threat model your spec declares, a statement a reader will act on that is false,

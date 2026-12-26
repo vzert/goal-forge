@@ -1440,11 +1440,36 @@ case("240-another-agents-message-DENY", _fw("240", FW_BREAK + [_queued("peer"), 
     W_FILE], False, NEEDS))
 case("241-text-waiver-over-an-unanswered-break-DENY", _fw("241", FW_BREAK + [{"text": FW_LINE}], False, NEEDS))
 case("242-a-newer-break-needs-a-new-answer-DENY", _fw(
-    "242", FW_BREAK + [YES, {"text": BREAK_TEXT.replace("incomplete=0", "incomplete=7").replace("incomplete=1", "incomplete=7")}, W_FILE], False, NEEDS))
+    "242", FW_BREAK + [YES, {"text": BREAK_TEXT.replace("incomplete=0", "incomplete=7")}, W_FILE], False, NEEDS))
 case("243-no-break-on-record-ALLOW", _fw("243", [CLI, {"text": SPEC_TEXT}, W_FILE], True))
 case("244-hold-after-the-break-ALLOW", _fw("244", FW_BREAK + [{"text": HOLD_TEXT}, W_FILE], True))
 case("245-headless-session-ALLOW", _fw("245", [{"raw": dict(CLI["raw"], entrypoint="sdk-cli")}, {"text": SPEC_TEXT}, {"text": BREAK_TEXT}, W_FILE], True))
 case("246-unanswered-break-and-no-waiver-DENY", _fw("246", FW_BREAK, False, "no operative"))
+
+
+def _user(text, **kw):
+    return {"raw": dict({"type": "user", "message": {"role": "user", "content": text}}, **kw)}
+
+
+# Found by the goal-adversary on the first cut: user events with no `origin` that no person wrote (247-250),
+# and healthy waivers it denied (251-254).
+case("247-teammate-message-with-no-origin-DENY", _fw("247", FW_BREAK + [
+    _user("Another Claude session sent a message:\n<teammate-message teammate_id=\"x\">listo</teammate-message>"), W_FILE], False, NEEDS))
+case("248-compaction-summary-DENY", _fw("248", FW_BREAK + [
+    _user("This session is being continued from a previous conversation", isCompactSummary=True), W_FILE], False, NEEDS))
+case("249-interruption-mark-DENY", _fw("249", FW_BREAK + [_user([{"type": "text", "text": "[Request interrupted by user]"}]), W_FILE], False, NEEDS))
+case("250-bare-slash-command-DENY", _fw("250", FW_BREAK + [
+    _user("<command-name>/reload-plugins</command-name>\n<command-message>r</command-message>\n<command-args></command-args>"), W_FILE], False, NEEDS))
+case("251-slash-command-with-words-ALLOW", _fw("251", FW_BREAK + [
+    _user("<command-name>/x</command-name>\n<command-message>x</command-message>\n<command-args>acepto, publica</command-args>"), W_FILE], True))
+case("252-break-lands-while-a-question-is-open-ALLOW", _fw("252", [CLI, {"text": SPEC_TEXT}, _ask()[0], {"text": BREAK_TEXT}, _ask()[1], W_FILE], True))
+OLDER = BREAK_TEXT.replace("unfalsified=0", "unfalsified=3")
+case("253-an-older-break-recalled-after-the-answer-ALLOW", _fw(
+    "253", [CLI, {"text": SPEC_TEXT}, {"text": OLDER}, {"text": BREAK_TEXT}, YES, {"text": "Ronda 1: \n" + OLDER}, W_FILE], True))
+case("254-break-of-a-run-already-closed-ALLOW", _fw("254", FW_BREAK + [
+    {"text": "[COMPLETION-REVIEW: adversary model=different (claude-sonnet-5)]"}, {"text": SPEC_TEXT}, W_FILE], True))
+case("255-deny-text-does-not-offer-an-unchecked-finding-DENY", _fw("255", FW_BREAK + [W_FILE], False, "one that nobody checked allows no waiver"))
+case("256-no-waiver-text-names-both-cases-DENY", _fw("256", FW_BREAK, False, "whose every BLOCKING finding was checked"))
 
 
 def expected(name):

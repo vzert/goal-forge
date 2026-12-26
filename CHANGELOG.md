@@ -16,7 +16,8 @@ version bump are never delivered to already-installed users.
   waiver, and a severity is never lowered to accept it.
 - **Over a break, a waiver needs the human's word.** In an interactive session the terminal-push precheck denies a
   command that rides on a waiver when the human has said nothing since the break arrived: no message, no answered
-  question, no approved plan. It checks that they spoke, never what they said. Over 56 real waivers on one machine
+  question, no approved plan. A message from another agent, a compaction summary or a bare slash command does not
+  count. It checks that they spoke, never what they said. Over 56 real waivers on one machine
   (35 days), 8 let a command through over a break, and this would have denied none of them.
 
 ### Changed

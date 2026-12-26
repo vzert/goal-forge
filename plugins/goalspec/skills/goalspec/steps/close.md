@@ -22,7 +22,7 @@ The adversary's grammar, for recognizing it:
 [ADVERSARY-VERDICT: <break or hold> ungrounded=<n> unfalsified=<n> incomplete=<n> autonomy-violations=<n> unsafe=<n>]
 ```
 
-**Waiver, or an accepted break** — `[GOAL-CLOSE-WAIVED reason=<≥20 chars>]`. The verdict does not change: it stays a `break`, quoted as it is, never called a hold or an approval. Not for a break you could act on (stop and hand it back) nor for "no adversary could run" (`none`). It exists so that a residual finding neither costs rounds without end nor makes you change good work only to get a `hold`.
+**Waiver, or an accepted break** — `[GOAL-CLOSE-WAIVED reason=<≥20 chars>]`. The verdict does not change: it stays a `break`, quoted as it is, never called a hold or an approval. Not for a break you could act on and the human has not chosen to leave (fix it, or stop and hand it back), nor for "no adversary could run" (`none`). It exists so that a residual finding neither costs rounds without end nor makes you change good work only to get a `hold`.
 
 First, one row in the checkpoint per BLOCKING finding of the last verdict, under `## Accepted break`, with the commit or content that was reviewed:
 
@@ -32,7 +32,8 @@ First, one row in the checkpoint per BLOCKING finding of the last verdict, under
 - **States**: `false`, `fixed`, `fixed, not reviewed again`, `accepted`, `not checked`. A `not checked` row → no waiver.
 - **`false` needs a command and its output**, not your opinion, and better from someone who did not write the work: spawn a cheap agent on that one claim. If you checked it yourself, the row says `checked by the author`.
 - **You never lower a severity to accept a finding.** BLOCKING or MINOR is what the adversary, or the hook for codex, said.
-- **A true BLOCKING finding is fixed.** Leaving it is the human's decision, never yours, before any terminal action: ask with the verdict and these rows in front of them (`AskUserQuestion`), about these findings, not about skipping the review. In an interactive session a hook denies the command when the human has said nothing since the break. For a plan or an analysis you may close yourself, with the accepted rows in the close.
+- **A true BLOCKING finding is fixed.** Leaving it is the human's decision, never yours.
+- **Before a terminal action the human sees the verdict and these rows, whatever their states** (`AskUserQuestion`), and the question is about these findings, not about skipping the review. In an interactive session a hook denies the command when the human has said nothing since the break. For a plan or an analysis you may close yourself, with the accepted rows in the close.
 - **It holds for what was reviewed.** The work changed after they accepted → ask again.
 
 The `reason` starts with the count: `2 false, 1 fixed, 1 accepted: <what, who accepted it>`. It skips the gate's checks and lets exactly one terminal command through, in the same turn. To be seen before that command, write it to the checkpoint with `Edit`, worded differently from any earlier one; the closing waiver is visible text, and the plain-language close says what was accepted.
