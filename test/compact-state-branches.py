@@ -46,6 +46,11 @@ class Case:
     def human(self, text, **kw):
         self.ev("user", text, **kw)
 
+    def queued(self, text, kind):
+        self.ev("attachment", None)
+        self.events[-1].pop("message")
+        self.events[-1]["attachment"] = {"type": "queued_command", "prompt": text, "commandMode": "prompt", "origin": {"kind": kind}}
+
     def tool(self, name, inp, tid, result=None, **kw):
         self.ev("assistant", [{"type": "tool_use", "id": tid, "name": name, "input": inp}])
         if result is not None:
@@ -117,11 +122,12 @@ def closed_run(c):
 
 def reopened(c):
     c.say(SPEC)
-    c.say(CLOSE)
     c.human("MENSAJE-VIEJO")
+    c.say(CLOSE)
+    c.human("PEDIDO-NUEVO")
     c.say(SPEC.replace("CRITERIO-UNO", "CRITERIO-DOS"))
     c.compact()
-    return marks(("new", "CRITERIO-DOS" in c.copy), ("OLDSPEC", "CRITERIO-UNO" in c.copy), ("OLDMSG", "MENSAJE-VIEJO" in c.copy))
+    return marks(("new", "CRITERIO-DOS" in c.copy), ("OLDSPEC", "CRITERIO-UNO" in c.copy), ("OLDMSG", "MENSAJE-VIEJO" in c.copy), ("request", "PEDIDO-NUEVO" in c.copy))
 
 
 def with_checkpoint(c):
@@ -142,11 +148,17 @@ def humans(c):
     c.human("<task-notification>TAREA</task-notification>", origin={"kind": "task-notification"})
     c.human("META", isMeta=True)
     c.human("RESUMEN", isCompactSummary=True)
+    c.human([{"type": "text", "text": "[Request interrupted by user for tool use] INTERRUPCION"}])
+    c.human("<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args></command-args> MODELO")
+    c.human("<command-name>/goalspec</command-name>\n<command-message>g</command-message>\n<command-args>audita el pago</command-args>")
+    c.queued("ALTO: no hagas merge", "human")
+    c.queued("PAR3", "peer")
     c.tool("Bash", {"command": "ls"}, "t1", "SALIDA")
     c.compact()
     p = c.part("The human's last messages")
     return marks(("accents", "Víctor pidió: no toques producción" in p), ("blocks", "segundo mensaje" in p),
-                 ("OTHERS", any(w in p for w in ("PAR", "TAREA", "META", "RESUMEN", "SALIDA"))))
+                 ("OTHERS", any(w in p for w in ("PAR", "TAREA", "META", "RESUMEN", "SALIDA", "INTERRUPCION", "MODELO"))),
+                 ("queued", "ALTO: no hagas merge" in p), ("command", "/goalspec audita el pago" in p), ("RAWXML", "<command" in p))
 
 
 def questions(c):
@@ -156,6 +168,64 @@ def questions(c):
     c.compact()
     return marks(("answer", "= mañana" in c.part("What the human answered")), ("open", "¿Borro la tabla?" in c.part("Questions to the human")),
                  ("ANSWEREDASOPEN", "Publico" in c.part("Questions to the human")), ("count", "unanswered (1 found)" in c.out))
+
+
+def rejected(c):
+    """A question the human dismissed, or a hook denied, is not an answer; asked again and answered, it is."""
+    c.say(SPEC)
+    for tid, q in (("q1", "¿Borro la tabla?"), ("q2", "¿Publico hoy?")):
+        c.tool("AskUserQuestion", {"questions": [{"question": q}]}, tid)
+        c.ev("user", [{"type": "tool_result", "tool_use_id": tid, "is_error": True, "content": "The user doesn't want to proceed with this tool use"}])
+    c.tool("AskUserQuestion", {"questions": [{"question": "¿Publico hoy?"}]}, "q3", "¿Publico hoy? = sí")
+    c.compact()
+    o = c.part("Questions to the human")
+    return marks(("open", "¿Borro la tabla?" in o), ("ANSWEREDLATER", "Publico" in o), ("REFUSALASANSWER", "want to proceed" in c.copy),
+                 ("count", "unanswered (1 found)" in c.out))
+
+
+def request_first(c):
+    """What the human asked for comes before the spec, and stays when many messages follow."""
+    c.human("PEDIDO: audita X, no toques producción")
+    c.tool("AskUserQuestion", {"questions": [{"question": "¿Alcance?"}]}, "q0", "¿Alcance? = solo X")
+    c.say(SPEC)
+    c.compact()
+    few = "PEDIDO" in c.part("The human's last messages")
+    for i in range(9):
+        c.human("mensaje %d" % i)
+    c.compact()
+    return marks(("few", few), ("many", "PEDIDO" in c.part("What the human asked for first")), ("answer", "solo X" in c.copy))
+
+
+def second_compaction(c):
+    c.say(SPEC)
+    c.tool("AskUserQuestion", {"questions": [{"question": "¿Borro?"}]}, "q1")
+    c.compact()
+    had = bool(c.path)
+    c.say(CLOSE)
+    c.compact()
+    return marks(("had", had), ("FILE", bool(c.path)), ("OUT", bool(c.out)), ("NOTE", "right before" in c.after().lower()))
+
+
+def written_spec(c):
+    p = os.path.join(c.project, ".goalspec", "checkpoint-%s.md" % SID)
+    c.tool("Write", {"file_path": p, "content": SPEC}, "w1", "ok")
+    c.compact()
+    return marks(("copied", "CRITERIO-UNO" in c.copy), ("where", "(to " + p in c.copy))
+
+
+def moved_tasks(c):
+    """Sent to the background by its timeout, stopped, and an agent sent on again after it came back."""
+    c.say(SPEC)
+    c.tool("Bash", {"command": "make largo"}, "b1", "timed out", toolUseResult={"backgroundTaskId": "bg-tiempo", "timedOutAfterMs": 120000})
+    c.tool("Bash", {"command": "x", "run_in_background": True}, "b2", "started", toolUseResult={"backgroundTaskId": "bg-parada"})
+    c.tool("TaskStop", {"task_id": "bg-parada"}, "s1", "stopped")
+    for a in ("ag-sigue", "ag-listo"):
+        c.tool("Agent", {"description": a, "subagent_type": "x"}, a, "Async agent launched", toolUseResult={"isAsync": True, "agentId": a})
+        c.queued("<task-notification>\n<task-id>%s</task-id></task-notification>" % a, "task-notification")
+    c.tool("SendMessage", {"to": "ag-sigue", "message": "otra"}, "m1", "sent")
+    c.compact()
+    p = c.part("Background tasks")
+    return marks(("timeout", "bg-tiempo" in p), ("STOPPED", "bg-parada" in p), ("again", "ag-sigue" in p), ("DONE", "ag-listo" in p))
 
 
 def tasks(c):
@@ -215,15 +285,20 @@ CASES = [
     ("02-the-last-spec-wins", last_spec_wins, "+new-OLD"),
     ("03-no-run-open", no_run, "-OUT-FILE-NOTE"),
     ("04-run-already-closed", closed_run, "-OUT-FILE"),
-    ("05-a-new-run-after-a-close", reopened, "+new-OLDSPEC-OLDMSG"),
+    ("05-a-new-run-after-a-close", reopened, "+new-OLDSPEC-OLDMSG+request"),
     ("06-with-a-checkpoint", with_checkpoint, "+path+age+both+reread"),
-    ("07-only-the-human-s-words", humans, "+accents+blocks-OTHERS"),
+    ("07-only-the-human-s-words", humans, "+accents+blocks-OTHERS+queued+command-RAWXML"),
     ("08-questions", questions, "+answer+open-ANSWEREDASOPEN+count"),
     ("09-background-tasks", tasks, "+bash+agent-BACK+count"),
     ("10-private-and-out-of-the-project", private, "+mode-PROJECT"),
     ("11-an-old-copy-is-not-announced", old_copy, "-NOTE"),
     ("12-only-after-a-compaction", other_sources, "-NOTE"),
     ("13-broken-input", broken, "+quiet+goeson"),
+    ("15-rejected-questions", rejected, "+open-ANSWEREDLATER-REFUSALASANSWER+count"),
+    ("16-the-request-comes-first", request_first, "+few+many+answer"),
+    ("17-second-compaction-after-the-close", second_compaction, "+had-FILE-OUT-NOTE"),
+    ("18-spec-written-to-a-file", written_spec, "+copied+where"),
+    ("19-tasks-that-changed-state", moved_tasks, "+timeout-STOPPED+again-DONE"),
     ("14-long-texts", long_things, "+bounded+last-FIRST+saysso"),
 ]
 
@@ -243,15 +318,19 @@ def run_all(plugin, only=None):
 
 LIB, ANN = "hooks/lib/compact_state.py", "hooks/announce-checkpoint-name.sh"
 MUTATIONS = [
-    ("a closed run counts as open", LIB, "0 if close is None else close + 1)", "0)", ("04",)),
-    ("the first spec is kept", LIB, 'out["spec"] = it["text"]', 'out["spec"] = out["spec"] or it["text"]', ("02",)),
-    ("other sessions' messages pass as the human's", LIB, 'and ev["origin"].get("kind") != "human"', "and False", ("07",)),
+    ("a closed run counts as open", LIB, "0 if close is None else close + 1", "0", ("04",)),
+    ("the first spec is kept", LIB, 'spec, where = it["text"],', 'spec, where = spec or it["text"],', ("02",)),
+    ("other sessions' messages pass as the human's", LIB, 'and origin.get("kind") != "human"', "and False", ("07",)),
     ("a summary passes as the human's words", LIB, 'ev.get("isMeta") or ev.get("isCompactSummary") or', "", ("07",)),
-    ("answered questions stay open", LIB, "                    del asked[tid]\n", "", ("08",)),
-    ("finished tasks are listed", LIB, "if i and i not in back]", "if i]", ("09",)),
+    ("answered questions stay open", LIB, "if q not in answered]", "]", ("08", "15")),
+    ("finished tasks are listed", LIB, "if running]", "]", ("09", "19")),
     ("the copy is world-readable", LIB, "0o600", "0o644", ("10",)),
     ("an old copy is announced", LIB, "> FRESH_SECONDS", "> FRESH_SECONDS * 99", ("11",)),
     ("the agent is not sent to the copy", ANN, "if saved:", "if False:", ("01",)),
+    ("a refusal passes as an answer", LIB, "in asked and not failed:", "in asked:", ("15",)),
+    ("queued messages are lost", LIB, 'ev.get("type") == "attachment" and', "False and", ("07",)),
+    ("the window starts at the spec", LIB, 'since = "" if close is None else', 'since = items[first].get("timestamp") if close is None else', ("16",)),
+    ("the old copy stays", LIB, "        os.remove(os.path.join(old, NAME))", "        pass", ("17",)),
     ("texts are not cut", LIB, "if len(text) <= n else", "if True else", ("14",)),
 ]
 
