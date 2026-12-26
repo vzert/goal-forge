@@ -1,7 +1,7 @@
 """partner_scope.py -- what the external partner can read, and what leaves this machine (0.74.0).
 
 WHAT IT IS FOR. The partner has to break the work, so it needs what the work rests on. Measured over
-454 codex reviews on one machine (2026-11-21..12-25): 97% read a Claude transcript, 55% files in /tmp,
+about 450 codex reviews on one machine (2026-11-21..12-25): 97% read a Claude transcript, 55% files in /tmp,
 27% another project, and of 1,126 blocking findings 187 cite the transcript, 98 a file in /tmp and 79
 another project. 0.74.0 closed all of that by default; 0.75.0 opens it again and closes credentials
 only, which no review needs. For `codex exec`:
@@ -228,7 +228,7 @@ ENV_CODEX = {"CODEX_HOME", "OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL",
              "CODEX_CA_CERTIFICATE", "XDG_RUNTIME_DIR"}
 
 
-SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|(ACCESS|PRIVATE|ENCRYPTION|SIGNING|AUTH)_?KEY|_KEY$|^SSH_AUTH_SOCK$", re.I)
+SECRET_NAME = re.compile(r"TOKEN|JWT|COOKIE|AUTH_CONFIG|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|(ACCESS|PRIVATE|ENCRYPTION|SIGNING|AUTH)_?KEY|_KEY$|^SSH_AUTH_SOCK$", re.I)
 
 
 def unset_env():
