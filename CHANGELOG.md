@@ -6,6 +6,41 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.74.0] - 2026-12-25
+
+### Security
+
+- **The external partner could read everything your user can.** Codex's `workspace-write` limits writes and
+  network, not reads, and the prompt sent it to the session transcript. Measured on one machine over 453 codex
+  reviews (2026-11-21..12-25): 441 ran a command naming a Claude transcript and 126 one naming another project. If you used this backend, look in
+  `~/.codex/sessions` for what your own rounds read.
+  Now a `codex exec` command with no sandbox mode of its own reads only the review copy, this repository's
+  `.git` and the installed programs, through a codex permission profile that the hook checks before each round.
+  The environment is cleaned and `~/.codex/config.toml` is not loaded, except its model.
+
+### Added
+
+- `adversary.scope`: `"repo"` (default), `"files"` (only the files the payload lists, for a repository with
+  client data) or `"open"` (as before).
+- A scan before anything is sent: credentials in the whole copy; public IPs and emails in the payload and the
+  change, or in every file with `"files"`. `adversary.scan_allow` lists what the human accepts.
+- A record of the commands each codex round ran, in `~/.local/state/goalspec/external-log/`.
+- A round stopped from outside says `NOT FINISHED` instead of ending in silence.
+
+### Changed
+
+- Codex no longer checks the transcript for decisions never asked: it reports that check as
+  `UNVERIFIABLE-BY-THIS-BACKEND`. The goal-adversary subagent still does it on every run.
+- **Rounds that ran before can now be refused** (`NOT RUN`, exit 3): a scan hit, a repository with no commit, a
+  directory outside git, a codex too old for the profile, or a host where its sandbox cannot start.
+- Not limited, and the hook says so: other CLIs, a codex command with its own sandbox mode or profile, a codex
+  `model_provider`, and Windows. With `adversary.scope` set to `"repo"` or `"files"` those do not run.
+
+### Fixed
+
+- An uncommitted symbolic link was copied into the review copy as the content of the file it points to, even
+  one outside the repository. It is now copied as a link.
+
 ## [0.72.1] - 2026-12-23
 
 ### Fixed

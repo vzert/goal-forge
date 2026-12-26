@@ -1,0 +1,477 @@
+"""partner_scope.py -- what the external partner can read, and what leaves this machine (0.74.0).
+
+WHY. The partner runs on another company's service, and until 0.73 nothing limited what it read:
+codex's `workspace-write` sandbox limits writes and network, not reads. Measured on one machine over
+453 codex reviews (2026-11-21..12-25): 441 ran a command naming a Claude transcript and 126 one naming
+another project. A sentence in
+the prompt ("do not open the rest") is not a limit. So, for `codex exec`:
+
+  scope      adversary.scope in goal.config.json, set by the human:
+               repo   (default) the review copy, this repository's .git, installed programs, scratch
+               files  only the files the payload lists, one `review-file: <path>` line each
+               open   no read limit, as before 0.74.0
+             Project file over global file. Of the project files that apply (where the hook was run,
+             that repository, the repository reviewed) the strictest wins.
+  args       a codex permission profile with those paths and no network; the user's config.toml is
+             not loaded (its MCP servers and hooks run outside the sandbox).
+  unset-env  the names of the environment variables the partner does not get.
+  package    builds the `files` copy.
+  scan       stops the round, before anything is sent, on what looks like a credential, a public IP
+             or an email address.
+  record     keeps the commands the partner ran.
+
+Declared limits. `repo` includes the git history: a key committed once and removed is still there,
+and the scan reads the files, not the history. The scan knows shapes, not secrets: a password in
+prose passes. It does not read binary files or files over 2 MB. Codex's own web search is not
+limited. Every refusal here means NO ROUND, never a hold.
+"""
+import fnmatch
+import glob
+import hashlib
+import ipaddress
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+SCOPES = ("open", "repo", "files")  # loosest first
+PROFILE = "goalspec"
+MAX_BYTES = 2_000_000
+
+
+# --- configuration --------------------------------------------------------------------------------
+def _adversary(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            a = json.load(fh).get("adversary")
+        return a if isinstance(a, dict) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def _project_configs(run_from, repo):
+    pinned = os.environ.get("GOAL_CONFIG_PATH")
+    out = [os.path.join(run_from, pinned)] if pinned else []
+    roots = [run_from, _git(run_from, "rev-parse", "--show-toplevel").strip(), repo]
+    for r in roots:
+        p = os.path.join(r, ".claude", "goal.config.json") if r else ""
+        if p and p not in out:
+            out.append(p)
+    return out
+
+
+def _global_config():
+    return os.path.join(os.path.expanduser("~"), ".claude", "goal.config.json")
+
+
+def resolve_scope(run_from, repo):
+    """-> (scope, was it set by the human). An unknown value raises ValueError."""
+    found = [_adversary(p)["scope"] for p in _project_configs(run_from, repo) if "scope" in _adversary(p)]
+    if not found:
+        g = _adversary(_global_config())
+        found = [g["scope"]] if "scope" in g else []
+    for s in found:
+        if s not in SCOPES:
+            raise ValueError("adversary.scope is %s; it must be \"repo\", \"files\" or \"open\"" % json.dumps(s))
+    return (max(found, key=SCOPES.index), True) if found else ("repo", False)
+
+
+def _list(run_from, repo, key):
+    out = []
+    for p in _project_configs(run_from, repo) + [_global_config()]:
+        v = _adversary(p).get(key)
+        out += [x for x in v if isinstance(x, str) and x] if isinstance(v, list) else []
+    return out
+
+
+def _git(cwd, *args):
+    try:
+        r = subprocess.run(["git", "-C", cwd or "."] + list(args), capture_output=True, timeout=60)
+        return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+# --- the codex command ----------------------------------------------------------------------------
+_MODE = re.compile(r"(^|\s)(-s(\s|=|[a-z])|--sandbox|--full-auto|--approve-for-me|--dangerously-bypass|--yolo|-p|--profile|--add-dir)"
+                   r"|sandbox_|default_permissions|permissions\.")
+
+
+def _codex_home():
+    return os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+
+
+def _user_toml():
+    """The top-level `key = value` lines of the user's codex config (python 3.8 has no tomllib)."""
+    top = {}
+    try:
+        with open(os.path.join(_codex_home(), "config.toml"), encoding="utf-8") as fh:
+            for line in fh:
+                if line.lstrip().startswith("["):
+                    break
+                m = re.match(r"\s*([A-Za-z_]+)\s*=\s*(\".*?\"|'.*?')\s*(#.*)?$", line)
+                if m:
+                    top[m.group(1)] = m.group(2)
+    except OSError:
+        pass
+    return top
+
+
+def cannot_confine(cmd):
+    """-> why this hook cannot limit the reads of this command, or ''."""
+    words = cmd.split()
+    if not words or os.path.basename(words[0]) != "codex":
+        return "only the codex CLI has a read limit this hook can set"
+    if "exec" not in words[1:]:
+        return "the command is not `codex exec`"
+    if _MODE.search(" ".join(words[1:])):
+        return "external_cmd sets its own sandbox mode or profile"
+    if os.name == "nt":
+        return "not measured on Windows"
+    if _user_toml().get("model_provider", '"openai"').strip("\"'") != "openai":
+        return "~/.codex/config.toml sets a model_provider, which needs that file loaded"
+    return ""
+
+
+def _program_roots(codex):
+    """Where the installed programs outside the system directories live. Never HOME, a directory above
+    it, or a shared one such as ~/.local: there, only the directory that holds the program."""
+    home = os.path.realpath(os.path.expanduser("~"))
+    system = ("/usr/", "/bin/", "/sbin/", "/lib", "/System/", "/Library/Developer/")
+    roots = set()
+    for tool in (codex, "node", "python3", "python", "git", "rg", "jq", "bash", "go", "cargo", "ruby", "php"):
+        path = shutil.which(tool)
+        if not path:
+            continue
+        for p in {os.path.abspath(path), os.path.realpath(path)}:
+            if p.startswith(system) and not p.startswith("/usr/local/"):
+                continue
+            d = os.path.dirname(p)
+            root = os.path.dirname(d) if os.path.basename(d) == "bin" else d
+            if "/node_modules/" in p:
+                # .../node_modules/@openai/codex/bin/codex.js: its native binary is a nested package.
+                root = p.split("/node_modules/")[0] + "/node_modules"
+            shared = root in ("/", "/usr/local", "/opt/homebrew", os.path.join(home, ".local"))
+            if shared or home == root or home.startswith(root.rstrip("/") + "/"):
+                root = d
+            roots.add(root)
+    for prefix in ("/opt/homebrew", "/usr/local"):
+        for sub in ("bin", "lib", "opt", "Cellar", "share", "Frameworks"):
+            if os.path.isdir(os.path.join(prefix, sub)):
+                roots.add(os.path.join(prefix, sub))
+    return sorted(roots)
+
+
+ENV_KEEP = {"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TZ", "TMPDIR", "TMP", "TEMP",
+            "PYTHONUTF8", "PYTHONIOENCODING", "GOAL_ADVERSARY_ACTIVE", "NVM_BIN", "GOROOT", "RUSTUP_HOME"}
+# The codex process needs these itself; the commands it runs do not get them.
+ENV_CODEX = {"CODEX_HOME", "OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
+             "http_proxy", "https_proxy", "no_proxy", "ALL_PROXY", "all_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR",
+             "CODEX_CA_CERTIFICATE", "XDG_RUNTIME_DIR"}
+
+
+def unset_env():
+    return sorted(k for k in os.environ if k not in ENV_KEEP | ENV_CODEX and not k.startswith("LC_") and k != "_")
+
+
+# What programs need from /etc; every other entry (hosts, cron, the web server) is closed one by one.
+# Closing /etc whole and reopening these does not work: codex keeps the closed directory closed, and
+# git, node and TLS break (measured with 0.155.1).
+ETC = re.compile(r"^(passwd|group|nsswitch\.conf|ld\.so\..*|alternatives|ssl|pki|ca-certificates.*|crypto-policies|locale.*|mime\.types"
+                 r"|profile|profile\.d|bash.*|gitconfig|terminfo|inputrc|.*-release|debian_version|timezone|python.*|perl|java.*"
+                 r"|fonts|magic.*|login\.defs|shells|php.*|ruby.*|npmrc)$")
+
+
+def _closed_etc():
+    if not sys.platform.startswith("linux"):  # macOS: codex's own :minimal decides
+        return []
+    try:
+        names = sorted(os.listdir("/etc"))
+    except OSError:
+        return []
+    paths = ["/etc/" + n for n in names if not ETC.match(n)]
+    # A link cannot be mounted over, and what this user cannot read needs no closing.
+    return [p for p in paths if not os.path.islink(p) and os.access(p, os.R_OK)]
+
+
+def codex_args(cmd, codex, review, common, scratch, extra):
+    """-> (arguments for both `codex exec` and `codex sandbox`, arguments for `codex exec` only)."""
+    fs = {":minimal": "read"}
+    for p in _closed_etc():
+        fs[p] = "none"
+    for p in _program_roots(codex) + [os.path.expanduser(x) for x in extra]:
+        fs[p] = "read"
+    if common:
+        fs[common] = fs[os.path.realpath(common)] = "read"
+    for p in (review, scratch):
+        fs[p] = fs[os.path.realpath(p)] = "write"
+    table = "{" + ",".join("%s=%s" % (json.dumps(k), json.dumps(v)) for k, v in fs.items()) + "}"
+    both = ["-c", "default_permissions=" + json.dumps(PROFILE),
+            "-c", "permissions.%s.filesystem=%s" % (PROFILE, table),
+            "-c", "permissions.%s.network={enabled=false}" % PROFILE,
+            "-c", "shell_environment_policy.include_only=" + json.dumps(sorted(ENV_KEEP) + ["LC_*"], separators=(",", ":")),
+            # A __pycache__ it leaves in the copy would count as the partner changing the work.
+            "-c", 'shell_environment_policy.set={PYTHONDONTWRITEBYTECODE="1"}']
+    only = ["--ignore-user-config"]
+    # Tools that run outside the sandbox: ChatGPT connectors, plugins, hooks, a browser, the desktop.
+    for f in ("apps", "plugins", "hooks", "browser_use", "browser_use_external", "in_app_browser", "computer_use"):
+        only += ["-c", "features.%s=false" % f]
+    top = _user_toml()
+    if "model" in top and not re.search(r"(^|\s)(-m|--model)|(^|\s|=)model=", cmd):
+        only += ["-c", "model=" + top["model"]]
+    if "model_reasoning_effort" in top and "model_reasoning_effort" not in cmd:
+        only += ["-c", "model_reasoning_effort=" + top["model_reasoning_effort"]]
+    return both, only
+
+
+# --- the `files` package --------------------------------------------------------------------------
+LISTED = re.compile(r"^\s*(?:[-*]\s+)?review-file:\s*(.+?)\s*$", re.M)
+
+
+def base_commit(repo):
+    for ref in ("origin/HEAD", "origin/main", "origin/master", "main", "master"):
+        b = _git(repo, "merge-base", "HEAD", ref).strip()
+        if b:
+            return b
+    return "HEAD"
+
+
+def package(repo, dest, payload):
+    """Copies the listed files into dest, a git repository of its own. Raises ValueError with the
+    reason when it cannot: a file left out in silence would be reviewed as if it did not exist."""
+    names = [n.strip("`\"'") for n in LISTED.findall(payload)]
+    if not names:
+        raise ValueError("adversary.scope is \"files\" and the payload lists none. Add one line per file the "
+                         "partner may see: `review-file: <path in the repository>` (the goal-spec's file too)")
+    root, rels = os.path.realpath(repo), []
+    for n in names:
+        p = os.path.join(repo, n)
+        real = os.path.realpath(p)
+        rel = os.path.relpath(real, root)
+        if rel.startswith("..") or os.path.isabs(rel) or rel.split(os.sep)[0] == ".git":
+            raise ValueError("review-file %s is outside the repository" % n)
+        if os.path.islink(p) or not os.path.isfile(real):
+            # A deleted file has no content to copy; its diff is enough.
+            if not os.path.lexists(p) and _git(repo, "ls-tree", "--name-only", base_commit(repo), "--", rel).strip():
+                rels.append(rel)
+                continue
+            raise ValueError("review-file %s is not a regular file" % n)
+        if rel.split(os.sep)[0] != ".goalspec" and _git(repo, "check-ignore", "--", rel).strip():
+            raise ValueError("review-file %s is ignored by git, where credentials usually live" % n)
+        rels.append(rel)
+    os.makedirs(dest)
+    for rel in rels:
+        src = os.path.join(root, rel)
+        if os.path.isfile(src):
+            os.makedirs(os.path.dirname(os.path.join(dest, rel)), exist_ok=True)
+            shutil.copy2(src, os.path.join(dest, rel))
+    work = [r for r in rels if r.split(os.sep)[0] != ".goalspec"]
+    if work:
+        with open(os.path.join(dest, "goalspec-change.diff"), "w", encoding="utf-8") as fh:
+            fh.write(_git(repo, "diff", "--no-ext-diff", "--no-textconv", base_commit(repo), "--", *work))
+    ident = ["-c", "user.name=goalspec", "-c", "user.email=goalspec@example.invalid", "-c", "commit.gpgsign=false",
+             "-c", "core.hooksPath=" + os.devnull]
+    for a in (["init", "-q"], ["add", "-A", "-f"], ident + ["commit", "-q", "-m", "files under review"]):
+        if subprocess.run(["git", "-C", dest] + a, capture_output=True, timeout=60).returncode != 0:
+            raise ValueError("git %s failed in the package" % a[0])
+    return rels
+
+
+# --- the scan -------------------------------------------------------------------------------------
+KEY = re.compile(
+    rb"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\\n|\s)*[A-Za-z0-9+/=]{40}"
+    rb"|\bsk-[A-Za-z0-9_-]{24,}|\bgh[pousr]_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{60,}"
+    rb"|\bAKIA[A-Z0-9]{16}\b|\bxox[abprs]-[A-Za-z0-9-]{20,}|\bAIza[A-Za-z0-9_-]{35}"
+    rb"|\beyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{20,}|\b[sr]k_live_[A-Za-z0-9]{20,}")
+# Run over the lowercased text: with re.I it has no literal prefix to jump to and is many times slower.
+ASSIGN = re.compile(rb"(?:token|secret|passw(?:or)?d|api_?key)[\"']?\s{0,3}[:=]\s{0,3}[\"']?([a-z0-9+/_=-]{20,})")
+KEY_HINTS = (b"-----BEGIN", b"sk-", b"gh", b"AKIA", b"xox", b"AIza", b"eyJ", b"k_live_")
+IP = re.compile(rb"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.]|/\d)")
+# Anchored on the @: a pattern that starts with the name part took 17 s on a 2,200-file repository.
+MAIL = re.compile(rb"@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,}\b")
+MAIL_NAME = re.compile(rb"[A-Za-z0-9_.+-]+$")
+KNOWN_IP = {"1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9"}
+NOT_MAIL = re.compile(r"^(git|noreply|no-reply)@|@(.*\.)?(example\.(com|org|net)|users\.noreply\.github\.com)$"
+                      r"|\.(invalid|test|example|localhost|local|png|jpg|svg|js|css)$", re.I)
+
+
+def _random(v):
+    """A generated value, not a name: letters and digits, and close to random."""
+    if not (re.search(rb"[0-9]", v) and re.search(rb"[A-Za-z]", v)) or len(set(v)) < 10:
+        return False
+    return -sum(v.count(c) / len(v) * math.log2(v.count(c) / len(v)) for c in set(v)) >= 3.4
+
+
+def find(data, people):
+    """-> [(kind, offset, value)]. people: also public IPs and emails."""
+    out = []
+    if any(h in data for h in KEY_HINTS):
+        out += [("credential", m.start(), m.group(0)) for m in KEY.finditer(data)]
+    for m in ASSIGN.finditer(data.lower()):  # bytes.lower() keeps every offset
+        if _random(data[m.start(1):m.end(1)]):
+            out.append(("credential", m.start(1), data[m.start(1):m.end(1)]))
+    if people:
+        for m in IP.finditer(data):
+            s = m.group(0).decode()
+            try:
+                if ipaddress.ip_address(s).is_global and s not in KNOWN_IP:
+                    out.append(("public IP", m.start(), m.group(0)))
+            except ValueError:
+                pass
+        for m in MAIL.finditer(data):
+            name = MAIL_NAME.search(data[max(0, m.start() - 64):m.start()])
+            if name and not NOT_MAIL.search((name.group(0) + m.group(0)).decode()):
+                out.append(("email", m.start(), name.group(0) + m.group(0)))
+    return out
+
+
+def _mark(value):
+    return "sha256:" + hashlib.sha256(value).hexdigest()[:12]
+
+
+def scan(scope, review, common, payload, allow):
+    """-> (findings, files not read). A finding is (kind, where, mark); it never carries the value."""
+    found, unread = [], 0
+
+    def add(data, name, people, line_of=None):
+        if any(fnmatch.fnmatch(name, a) for a in allow):
+            return
+        for kind, at, value in find(data, people):
+            if _mark(value) not in allow:
+                line = line_of(at) if line_of else data.count(b"\n", 0, at) + 1
+                found.append((kind, "%s:%s" % (name, line), _mark(value)))
+
+    add(payload.encode("utf-8", "replace"), "(payload)", True)
+    if common:
+        try:
+            with open(os.path.join(common, "config"), "rb") as fh:
+                cfg = fh.read()
+            add(cfg, ".git/config", False)
+            for m in re.finditer(rb"://[^/\s:@]*:([^@\s/]+)@", cfg):
+                found.append(("credential", ".git/config", _mark(m.group(1))))
+        except OSError:
+            pass
+    names = _git(review, "ls-files", "-z", "-c", "-o", "--exclude-standard").split("\0")
+    names += [os.path.relpath(p, review) for p in glob.glob(os.path.join(review, ".goalspec", "*"))]
+    untracked = set(_git(review, "ls-files", "-z", "-o", "--exclude-standard").split("\0"))
+    for n in sorted(set(filter(None, names))):
+        p = os.path.join(review, n)
+        if os.path.islink(p) or not os.path.isfile(p):
+            continue
+        try:
+            if os.path.getsize(p) > MAX_BYTES:
+                unread += 1
+                continue
+            with open(p, "rb") as fh:
+                data = fh.read()
+        except OSError:
+            unread += 1
+            continue
+        if b"\0" in data[:8000]:
+            unread += 1
+            continue
+        add(data, n, scope == "files" or n in untracked or n.startswith(".goalspec"))
+    if scope == "repo":
+        # The rest of the repository may be full of addresses; the change is what this round adds.
+        diff = _git(review, "diff", "-U0", "--no-ext-diff", "--no-textconv", "--no-color", base_commit(review))
+        name, line, added = "", 0, {}
+        for row in diff.split("\n"):
+            if row.startswith("+++ "):
+                name = row[6:] if row.startswith("+++ b/") else ""
+            elif row.startswith("@@"):
+                m = re.search(r"\+(\d+)", row)
+                line = int(m.group(1)) if m else 0
+            elif row.startswith("+") and name:
+                added.setdefault(name, []).append((line, row[1:]))
+                line += 1
+        for name, rows in added.items():
+            text = "\n".join(r for _, r in rows).encode("utf-8", "replace")
+            add(text, name, True, lambda at, t=text, r=rows: r[t.count(b"\n", 0, at)][0])
+    return sorted(set(found)), unread
+
+
+# --- the record of the round ----------------------------------------------------------------------
+def _state_dir():
+    base = os.environ.get("LOCALAPPDATA") if os.name == "nt" else os.environ.get("XDG_STATE_HOME")
+    if not base or not os.path.isabs(base):
+        base = os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(base, "goalspec", "external-log")
+
+
+def commands(session_id):
+    """-> (codex's own log of that run, the commands in it), or (None, [])."""
+    if not re.match(r"^[0-9a-f-]{36}$", session_id or ""):
+        return None, []
+    hits = glob.glob(os.path.join(_codex_home(), "sessions", "*", "*", "*", "*" + session_id + ".jsonl"))
+    if not hits:
+        return None, []
+    out = []
+    with open(hits[0], encoding="utf-8", errors="replace") as fh:
+        for row in fh:
+            try:
+                p = json.loads(row).get("payload") or {}
+            except (ValueError, AttributeError):
+                continue
+            if isinstance(p, dict) and p.get("type") in ("custom_tool_call", "function_call", "local_shell_call"):
+                out.append(str(p.get("input") or p.get("arguments") or p.get("action") or ""))
+    return hits[0], out
+
+
+def record(output, scope, confined, repo, rc, listed):
+    m = re.search(r"^session id: ([0-9a-f-]{36})\s*$", output, re.M)
+    log, cmds = commands(m.group(1) if m else "")
+    d = _state_dir()
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    path = os.path.join(d, "%s-%d.json" % (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), os.getpid()))
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump({"repo": repo, "scope": scope, "reads_limited": confined, "exit": rc, "files_given": listed,
+                   "codex_log": log, "commands": cmds}, fh, ensure_ascii=False, indent=1)
+    return path, len(cmds), log
+
+
+def _emit(items):
+    sys.stdout.buffer.write(b"".join(i.encode("utf-8", "surrogateescape") + b"\0" for i in items))
+
+
+def main(argv):
+    op, a = argv[1], argv[2:]
+    if op == "decide":  # <run_from> <repo> <cmd>  -> "<scope>\t<set|unset>\t<why it cannot be limited>"
+        try:
+            scope, was_set = resolve_scope(a[0], a[1])
+        except ValueError as e:
+            print("invalid\tset\t%s" % e)
+            return 0
+        print("%s\t%s\t%s" % (scope, "set" if was_set else "unset", cannot_confine(a[2])))
+    elif op in ("args-both", "args-exec"):  # <run_from> <repo> <cmd> <review> <common> <scratch>
+        both, only = codex_args(a[2], a[2].split()[0], a[3], a[4], a[5], _list(a[0], a[1], "read_paths"))
+        _emit(both if op == "args-both" else only)
+    elif op == "unset-env":
+        _emit(unset_env())
+    elif op == "package":  # <repo> <dest>, payload on stdin
+        try:
+            print("\n".join(package(a[0], a[1], sys.stdin.read())))
+        except ValueError as e:
+            print(e)
+            return 1
+    elif op == "scan":  # <scope> <run_from> <repo> <review> <common>, payload on stdin
+        found, unread = scan(a[0], a[3], a[4], sys.stdin.read(), _list(a[1], a[2], "scan_allow"))
+        for kind, where, mark in found[:20]:
+            print("%s at %s (%s)" % (kind, where, mark))
+        if len(found) > 20:
+            print("and %d more" % (len(found) - 20))
+        if unread:
+            sys.stderr.write("external-adversary: the scan did not read %d binary, unreadable or over-2-MB file(s).\n" % unread)
+        return 1 if found else 0
+    elif op == "record":  # <scope> <0|1 limited> <repo> <exit> <listed files>, output on stdin
+        path, n, log = record(sys.stdin.read(), a[0], a[1] == "1", a[2], int(a[3]), [x for x in a[4].split("\n") if x])
+        print("%s\t%d\t%s" % (path, n, "yes" if log else "no"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

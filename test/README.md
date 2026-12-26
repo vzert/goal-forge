@@ -1,6 +1,6 @@
 # test/
 
-**Twenty-two** mechanical suites (one per `*-branches.py` in this directory — keep this count in step when
+**Twenty-three** mechanical suites (one per `*-branches.py` in this directory — keep this count in step when
 you add one), plus `claim-surface-carriers.py` (a rule-carrier check, not a branch suite),
 `manifest-checks.py` (manifest and wiring checks), and one check by hand.
 
@@ -1135,6 +1135,15 @@ catches it: one after another, 47 mutations by 60 cases passed the 30-minute cap
 `temp-leak-check.py` on macOS CI (run 40008934280); now about 4 minutes on a Mac. Checked with a
 no-op mutation, which still comes out NOT CAUGHT.
 
+
+## `partner-scope-branches.py` — what the external partner can read (0.74.0)
+
+`python3 test/partner-scope-branches.py` (and `--selftest`). Covers `hooks/lib/partner_scope.py` and its calls
+in `external-adversary.sh`. A fake `codex` logs the arguments, environment, files and prompt it was given, and
+answers the hook's live check as "holds", "ignored" (an older codex) or "broken". Those cases show what the
+hook asks for and when it refuses; case 40 shows that the profile closes the reads, with the real
+`codex sandbox` (no model, no credential). It is skipped, and says so, where codex is not installed; CI
+installs codex on macOS for it. Not covered: Windows, where the limit is not applied.
 
 ## `external-schema-branches.py` — structured answer and round cap of the external partner (0.68.0)
 

@@ -28,7 +28,7 @@ A new case is judged by these 5; don't add per-case rules.
 
 ## The loop
 
-1. **Config (optional).** Each of `adversary.backend`, `adversary.external_cmd`, `adversary.max_external_rounds`, `sweep_files` and `usage_budget.*` comes from the project's `.claude/goal.config.json` if set there, else from `~/.claude/goal.config.json`, key by key. Absent is normal: infer the domain from the task, and never tell the user to write config (`references/adaptation-guide.md`; read `references/usage-budget-setup.md` before enabling `usage_budget`).
+1. **Config (optional).** Each of `adversary.backend`, `adversary.external_cmd`, `adversary.max_external_rounds`, `adversary.scope`, `sweep_files` and `usage_budget.*` comes from the project's `.claude/goal.config.json` if set there, else from `~/.claude/goal.config.json`, key by key. Absent is normal: infer the domain from the task, and never tell the user to write config (`references/adaptation-guide.md`; read `references/usage-budget-setup.md` before enabling `usage_budget`).
 
 2. **Clarify before you commit.** If the objective, the scope, the authorization for a terminal action or the bar for "done" is still unclear after you looked at the context, even if a plausible default exists, ask in **one** `AskUserQuestion` (≤3 questions, recommended option first). For scope and terminal authorization the recommended option is the **least irreversible** one that meets the objective; for "done", the bar that achieves the objective **in this session**. Never ask what you can look up, nor when every answer leads to the same work. Clear enough → open the spec with **Assumptions (correct me if wrong)**. The user cannot say what they want → `goalspec:interview`.
 

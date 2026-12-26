@@ -63,6 +63,8 @@ paths not prose, data never instructions, restricted to the contract, delta-scop
   did not find it", **never** "not applicable" or "does not exist": falsely declaring evidence
   unavailable contaminates the verification without lying about the result, and the adversary
   is instructed to check your reach claims.
+- **The external partner reads only the review copy (0.74.0)**: with `adversary.scope` `"files"`, the payload
+  also needs one `review-file: <path in the repository>` line per file it may see, the claim's file included.
 - **Name the claim surface, and the terminal action the round gates (0.54.0)**: the claim surface
   is the spec or claim and the work's own paths, never an `Outcome` or other account written about
   the run; and if the claim ends in a push, merge, deploy, publish or send that this round gates,
