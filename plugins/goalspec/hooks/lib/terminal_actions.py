@@ -846,6 +846,11 @@ def _collect_event(ev, items, state=None):
             rv = _relayed_verdict_item(prompt, ev.get("timestamp"))
             if rv:
                 items.append(rv)
+        # 0.77.0: what the human types while the agent works comes as this attachment, not as a user
+        # event. Only break_unanswered reads it: it does not open a turn (see last_wake_index).
+        aorigin = att.get("origin") if isinstance(att, dict) else None
+        if isinstance(aorigin, dict) and aorigin.get("kind") == "human" and att.get("type") == "queued_command" and prompt:
+            items.append({"kind": "queued_prompt", "timestamp": ev.get("timestamp"), "text": ""})
         return
     if ev.get("type") == "user":
         # 0.46.8 (p-1f14f32fb1): the same hand-back, delivered while the session is idle, is a user
@@ -911,7 +916,10 @@ def _collect_event(ev, items, state=None):
                 u.lstrip().startswith(HARNESS_TEXT_PREFIXES) for u in utexts):
             # A real user prompt (not a tool_result, not a harness-injected meta
             # message): the turn boundary waiver_covers_command() scopes to.
-            items.append({"kind": "user_prompt", "timestamp": ev.get("timestamp"), "text": ""})
+            # "human": False when the harness says another agent wrote it (an idle session gets a
+            # subagent's report this way). Only break_unanswered asks (0.77.0).
+            items.append({"kind": "user_prompt", "timestamp": ev.get("timestamp"), "text": "",
+                          "human": not isinstance(uorigin, dict) or uorigin.get("kind") in (None, "human")})
             items.append({"kind": "wake", "timestamp": ev.get("timestamp"), "text": ""})
         elif utexts and isinstance(ev.get("origin"), dict):
             # 0.68.6 (#10489): something else that starts a new turn of the model — a background
@@ -1475,9 +1483,47 @@ def waiver_covers_command(items, command, tool_use_id=None):
 
     The Stop gate's waiver (has_waiver, below) is a DIFFERENT contract — close the goal over a
     residual break — and stays transcript-wide. Do not route it through this."""
+    return text_waiver_line(items, command, tool_use_id) is not None
+
+
+def text_waiver_line(items, command, tool_use_id=None):
+    """The waiver waiver_covers_command() honors, as written, or None: the precheck shows it."""
     seq, start = _waiver_window(items, command, tool_use_id)
-    return any(it["kind"] == "text" and re.search(WAIVER_RE, it["text"], re.I)
-               for it in seq[start:])
+    found = [m.group(0) for it in seq[start:] if it["kind"] == "text" for m in re.finditer(WAIVER_RE, it["text"], re.I)]
+    return found[-1] if found else None
+
+
+def break_unanswered(items):
+    """0.77.0 -- True when the verdict on record is a break and, since that break arrived, an interactive
+    session has had no word from the human: no typed prompt, no message typed while the agent worked,
+    no answered question, no approved plan. A waiver then claims an authorization nobody gave.
+
+    Measured over 35 days on one machine (56 waivers in 33 sessions, nearly all naming the human):
+    each of the 8 that let a command through over a break had the human's word after it, so
+    asking for it denies none of them. It checks that the human spoke, never what they said. A break
+    quoted again is the same break; an entrypoint that is not interactive (or not known) is not held."""
+    ep = next((it.get("value") for it in items if it["kind"] == "entrypoint"), None)
+    if ep not in RATIFY_ENTRYPOINTS:
+        return False
+    since = line = None
+    for i, it in enumerate(items):
+        if it["kind"] == "relayed_verdict":
+            word, now = it.get("verdict"), it.get("line")
+        elif it["kind"] == "text":
+            ms = list(re.finditer(VERDICT_RE, it["text"], re.I))
+            if not ms:
+                continue
+            word, now = ms[-1].group(1).lower(), ms[-1].group(0)
+        else:
+            continue
+        now = re.sub(r"\s+", " ", now or "").lower()
+        if word != "break":
+            since = line = None
+        elif since is None or now != line:
+            since, line = i, now
+    return since is not None and not any(
+        it["kind"] in ("ask", "queued_prompt", "plan_approved") or it["kind"] == "user_prompt" and it.get("human", True)
+        for it in items[since + 1:])
 
 
 def _waiver_window(items, command, tool_use_id):
@@ -1679,6 +1725,16 @@ FILE_WAIVER_ALLOW = (
 # 0.57.0 — the waiver sentence of the precheck deny, kept here for the apostrophe reason above.
 # It names the checkpoint route because text written in the middle of a turn can be stored as a
 # narration paraphrase without the marker (file_waiver_line).
+# Deny text for a waiver over a break the human has not answered (break_unanswered).
+WAIVER_UNANSWERED = (
+    "goalspec terminal-action precheck: a waiver is written, but the last adversary verdict on record is a break and the "
+    "human has not said anything since it arrived. Accepting a break before a push, merge, deploy or delete is their "
+    "decision. Raise an AskUserQuestion with the verdict as it is and every BLOCKING finding with its state (false, fixed, "
+    "fixed and not reviewed again, accepted, not checked), its evidence and, for an accepted one, who it affects. If they "
+    "accept, put a new waiver, worded differently, in {path} with the Edit tool and retry the command in a later message. "
+    "Do not ask for a skip of the review: ask about these findings."
+)
+
 WAIVER_DENY_NOTE = (
     " The waiver is not the default way past this: use [GOAL-CLOSE-WAIVED reason=<>=20 chars>] "
     "only when the user explicitly authorized skipping the adversary for this command, and it "

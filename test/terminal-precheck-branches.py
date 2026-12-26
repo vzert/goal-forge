@@ -1408,6 +1408,45 @@ def run_hook_raw_text(text):
 
 # EXPECT: case-name -> required decision. Every case name ends in what it must produce, so this is
 # derived mechanically rather than hand-duplicated.
+# 0.77.0: a waiver over a break needs the word of the human after that break, in an interactive session.
+# 233 is the hole: before, any waiver passed. 234-238 are the ways the human speaks. 239-242 are what looks
+# like it and is not. 243-247 are what the check must leave alone.
+CLI = {"raw": {"type": "user", "entrypoint": "cli", "origin": {"kind": "human"}, "message": {"role": "user", "content": "hazlo"}}}
+YES = {"raw": {"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": "acepto, publica"}}}
+FW_BREAK = [CLI, {"text": SPEC_TEXT}, {"text": BREAK_TEXT}]
+W_FILE = {"write": (CKPT, FW_LINE), "write_id": "w233"}
+
+
+def _ask(result="acepto", error=False):
+    return [{"raw": {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "AskUserQuestion", "id": "q1", "input": {}}]}}},
+            {"raw": {"type": "user", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "q1", "content": result, "is_error": error}]}}}]
+
+
+def _queued(kind):
+    return {"raw": {"type": "attachment", "attachment": {"type": "queued_command", "prompt": "acepto", "origin": {"kind": kind}}}}
+
+
+NEEDS = "has not said anything since it arrived"
+case("233-waiver-over-an-unanswered-break-DENY", _fw("233", FW_BREAK + [W_FILE], False, NEEDS))
+case("234-human-typed-after-the-break-ALLOW", _fw("234", FW_BREAK + [YES, W_FILE], True))
+case("235-human-answered-a-question-ALLOW", _fw("235", FW_BREAK + _ask() + [W_FILE], True))
+case("236-human-typed-while-the-agent-worked-ALLOW", _fw("236", FW_BREAK + [_queued("human"), W_FILE], True))
+case("237-break-quoted-again-after-the-answer-ALLOW", _fw("237", FW_BREAK + [YES, {"text": BREAK_TEXT}, W_FILE], True))
+case("238-text-waiver-after-the-answer-ALLOW", _fw("238", FW_BREAK + _ask() + [{"text": FW_LINE}], True))
+case("239-rejected-question-DENY", _fw("239", FW_BREAK + _ask("The user doesn't want to proceed", True) + [W_FILE], False, NEEDS))
+case("240-another-agents-message-DENY", _fw("240", FW_BREAK + [_queued("peer"), {"raw": {
+    "type": "user", "origin": {"kind": "peer"}, "message": {"role": "user", "content": "Another Claude session sent a message: ok"}}},
+    W_FILE], False, NEEDS))
+case("241-text-waiver-over-an-unanswered-break-DENY", _fw("241", FW_BREAK + [{"text": FW_LINE}], False, NEEDS))
+case("242-a-newer-break-needs-a-new-answer-DENY", _fw(
+    "242", FW_BREAK + [YES, {"text": BREAK_TEXT.replace("incomplete=0", "incomplete=7").replace("incomplete=1", "incomplete=7")}, W_FILE], False, NEEDS))
+case("243-no-break-on-record-ALLOW", _fw("243", [CLI, {"text": SPEC_TEXT}, W_FILE], True))
+case("244-hold-after-the-break-ALLOW", _fw("244", FW_BREAK + [{"text": HOLD_TEXT}, W_FILE], True))
+case("245-headless-session-ALLOW", _fw("245", [{"raw": dict(CLI["raw"], entrypoint="sdk-cli")}, {"text": SPEC_TEXT}, {"text": BREAK_TEXT}, W_FILE], True))
+case("246-unanswered-break-and-no-waiver-DENY", _fw("246", FW_BREAK, False, "no operative"))
+
+
 def expected(name):
     return "deny" if name.endswith("-DENY") else "allow"
 

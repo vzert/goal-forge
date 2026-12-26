@@ -76,6 +76,6 @@ Count the rounds yourself; the Stop gate also counts, as a floor: turns with a b
 - **(a) Stop and hand it to the human**: no completion-review, the plain-language close with `Closed? No`, the question that ending owes (`steps/close.md`), and the checkpoint kept. The gate's line telling you to stop is already answered by this: don't reply to it under the close. Always honest; the only option under a cap.
 - **(b) Change the approach**, not the wording, and verify again.
 - **(c) Route to a different model or vendor**. It should have happened already: two breaks from one backend make the other mandatory (step 6).
-- **(d) Waive**, only if you judged on evidence that what is left is not actionable (for example a limit of the adversary's sandbox, confirmed by the host re-run). A cap alone never justifies it.
+- **(d) Accept the break (waiver)**, only when every BLOCKING finding left is checked: false, fixed, or true and accepted by the human before a terminal action (for example a limit of the adversary's sandbox, confirmed by the host re-run, is false). The table and the rules are in `steps/close.md`. A cap alone never justifies it.
 
 The gate does not block (a) at the three-break floor. Under a cap it may warn or, with `GOAL_GATE_ENFORCE=1`, block once: not a reason to falsify a close.

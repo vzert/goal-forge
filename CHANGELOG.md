@@ -6,6 +6,23 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.77.0] - 2026-12-26
+
+### Added
+
+- **An accepted break has a shape.** Before `[GOAL-CLOSE-WAIVED ...]` the agent lists each blocking finding left as
+  false, fixed, fixed and not reviewed again, accepted or not checked, with its evidence and, for an accepted one, who
+  it affects and when to look again (`steps/close.md`). The verdict stays a break. A finding nobody checked allows no
+  waiver, and a severity is never lowered to accept it.
+- **Over a break, a waiver needs the human's word.** In an interactive session the terminal-push precheck denies a
+  command that rides on a waiver when the human has said nothing since the break arrived: no message, no answered
+  question, no approved plan. It checks that they spoke, never what they said. Over 56 real waivers on one machine
+  (35 days), 8 let a command through over a break, and this would have denied none of them.
+
+### Changed
+
+- The precheck shows the waiver it honored when it was written as text, as it did for one written in the checkpoint.
+
 ## [0.76.0] - 2026-12-26
 
 ### Added
