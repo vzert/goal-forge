@@ -88,6 +88,13 @@ class Case:
         return m.group(1) if m else ""
 
 
+def names(text, path):
+    """Is this path in the text? On Windows the same file is written with either slash, and with its
+    short name (RUNNER~1) or the long one."""
+    flat = text.replace("\\", "/").lower()
+    return bool(path) and any(p.replace("\\", "/").lower() in flat for p in (path, os.path.realpath(path)))
+
+
 def marks(*pairs):
     return "".join(("+" if ok else "-") + n for n, ok in pairs)
 
@@ -96,7 +103,7 @@ def spec_only_text(c):
     c.say(SPEC)
     c.compact()
     return marks(("exit0", c.rc == 0), ("spec", "CRITERIO-UNO" in c.copy), ("nocheckpoint", "none written" in c.copy),
-                 ("told", c.path and c.path in c.out), ("note", c.path and c.path in c.after()))
+                 ("told", names(c.out, c.path)), ("note", names(c.after(), c.path)))
 
 
 def last_spec_wins(c):
@@ -134,8 +141,7 @@ def with_checkpoint(c):
     c.say(SPEC)
     p = c.checkpoint(age=1800)
     c.compact()
-    real = os.path.realpath(p)
-    return marks(("path", real in c.copy), ("age", "30 min before" in c.copy), ("both", real in c.out and c.path in c.out),
+    return marks(("path", names(c.copy, p)), ("age", "30 min before" in c.copy), ("both", names(c.out, p) and names(c.out, c.path)),
                  ("reread", "has a checkpoint" in c.after()))
 
 
@@ -213,7 +219,7 @@ def written_spec(c):
     other = os.path.join(c.tmp, "otro", ".goalspec", os.path.basename(p))
     c.tool("Write", {"file_path": other, "content": SPEC.replace("CRITERIO-UNO", "CRITERIO-AJENO")}, "w2", "ok")
     c.compact()
-    return marks(("copied", "CRITERIO-UNO" in c.copy), ("where", "(to " + p in c.copy), ("ELSEWHERE", "AJENO" in c.copy))
+    return marks(("copied", "CRITERIO-UNO" in c.copy), ("where", names(c.copy, p) and "(to " in c.copy), ("ELSEWHERE", "AJENO" in c.copy))
 
 
 def moved_tasks(c):
