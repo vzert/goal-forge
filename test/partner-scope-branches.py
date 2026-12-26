@@ -542,6 +542,9 @@ MUTATIONS = [
 def selftest():
     bad = 0
     for name, rel, old, new, only in MUTATIONS:
+        if only == ("40",) and not (REAL_CODEX and sys.platform.startswith("linux")):
+            print("%-44s skipped (needs the real codex, on Linux)" % name)
+            continue
         d = tempfile.mkdtemp(prefix="ps-mut-")
         plug = os.path.join(d, "goalspec")
         shutil.copytree(PLUGIN, plug)
