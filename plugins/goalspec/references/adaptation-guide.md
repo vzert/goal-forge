@@ -27,6 +27,7 @@ Create a `goal.config.json` (copy `goal.config.example.json`) **only** for these
 |---|---|
 | `sweep_files` | You want the inherited-decision grep to be *deterministic* — pin the exact files instead of relying on discovery. |
 | `adversary.backend` / `external_cmd` | You want a *different vendor's model/CLI* (`codex`, `gemini`, another Claude) added to the adversary for maximum decorrelation. Since 0.47.0 `external` is **additive**: the subagent on a different tier runs on every run (automatic, no config), and the external backend joins it on terminal actions. It is not a cap either: two consecutive breaks from one backend make the other mandatory for the next round, whatever this key says. This is a preference — it can't be inferred. See `external-adversary-setup.md`. |
+| `adversary.scope` | What the external partner may read: `"repo"` (default, the review copy), `"files"` (only the files the payload lists: a repository with client data) or `"open"`. With it, `scan_allow` and `read_paths`. See `external-adversary-setup.md`, "What the partner can read". |
 
 The remaining fields (`ground_truth_sources`, `enumerate_entities_step`, `no_harm_threshold`,
 `terminal_actions`) exist in the example only as **overrides** — set them to *force* a fixed value

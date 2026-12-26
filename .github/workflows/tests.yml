@@ -1,7 +1,7 @@
 name: tests
 
 # The plugin is a skill + hooks + docs, so there is nothing to build and nothing to deploy. What
-# there IS: twenty-two hermetic branch suites that drive the hook scripts, one rule-carrier check, and
+# there IS: twenty-three hermetic branch suites that drive the hook scripts, one rule-carrier check, and
 # a manifest/wiring check. All of them are pure `python3` + `bash` + `git`, with no network, no
 # credential and no Claude Code install — which is exactly why they are worth running here.
 #
@@ -68,6 +68,12 @@ jobs:
             /bin/bash -n "$f"
             echo "ok (3.2)  $f"
           done
+
+      - name: Install codex (macOS only — case 40 of partner-scope-branches.py)
+        # That case runs `codex sandbox`, which starts no model and needs no credential. Not on Ubuntu:
+        # the runner restricts the user namespaces codex's sandbox is built on.
+        if: runner.os == 'macOS'
+        run: npm install -g @openai/codex@0.155.1
 
       - name: Run every suite
         run: |
