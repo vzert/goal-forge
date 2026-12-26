@@ -897,13 +897,13 @@ def _collect_event(ev, items, state=None):
                 state.setdefault("answered_tool_uses", set()).add(blk.get("tool_use_id"))
                 # 0.77.0: the answer where it arrived, not where the question was asked: a break can land
                 # while a question is open. Only break_unanswered reads it.
-                if blk.get("tool_use_id") in state.get("asks", ()) or blk.get("tool_use_id") in state.get("plan_exits", ()) \
-                        and PLAN_APPROVED_RE.match(_tool_result_text(blk.get("content"))):
+                if blk.get("tool_use_id") in state.get("asks", ()):
                     items.append({"kind": "human_answer", "timestamp": ev.get("timestamp"), "text": ""})
                 # 0.68.2 (issue #1): an ExitPlanMode counts only with the harness approval text.
                 if blk.get("tool_use_id") in state.get("plan_exits", ()) \
                         and PLAN_APPROVED_RE.match(_tool_result_text(blk.get("content"))):
                     state.setdefault("approved_plans", set()).add(blk.get("tool_use_id"))
+                    items.append({"kind": "human_answer", "timestamp": ev.get("timestamp"), "text": ""})
             if isinstance(blk, dict) and blk.get("type") == "tool_result" \
                     and blk.get("tool_use_id") in state["adversary_spawns"]:
                 rtext = _tool_result_text(blk.get("content"))
@@ -934,15 +934,15 @@ def _collect_event(ev, items, state=None):
         entry = next((m for m in (COMMAND_ENTRY_RE.match(u.lstrip()) for u in utexts) if m), None)
         if entry:
             items.append({"kind": "goalspec_entry", "timestamp": ev.get("timestamp"), "text": "",
-                          "skill": "interview" if "interview" in entry.group(0) else "goalspec",
-                          "human": _typed_by_human(ev, utexts)})
+                          "skill": "interview" if "interview" in entry.group(0) else "goalspec"})
+            items[-1]["human"] = _typed_by_human(ev, utexts)
         elif utexts and not ev.get("isMeta") and not all(
                 u.lstrip().startswith(HARNESS_TEXT_PREFIXES) for u in utexts):
             # A real user prompt (not a tool_result, not a harness-injected meta
             # message): the turn boundary waiver_covers_command() scopes to.
             # "human": whether a person wrote it (_typed_by_human). Only break_unanswered asks (0.77.0).
-            items.append({"kind": "user_prompt", "timestamp": ev.get("timestamp"), "text": "",
-                          "human": _typed_by_human(ev, utexts)})
+            items.append({"kind": "user_prompt", "timestamp": ev.get("timestamp"), "text": ""})
+            items[-1]["human"] = _typed_by_human(ev, utexts)
             items.append({"kind": "wake", "timestamp": ev.get("timestamp"), "text": ""})
         elif utexts and isinstance(ev.get("origin"), dict):
             # 0.68.6 (#10489): something else that starts a new turn of the model — a background

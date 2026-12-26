@@ -1314,7 +1314,7 @@ with 0.72.0's module swapped in, and no other row changes. Controls: a feature p
 a commit whose message says push (199), a memory-only push (200), a `-C` path with an escaped space or
 quoted in part, whose diff is read in that repo (201, 202), and an unclosed quote (203).
 
-New in 0.77.0: a waiver over a break needs the human's word after it, in an interactive session (cases 233-259).
+New in 0.77.0: a waiver over a break needs the human's word after it, in an interactive session (cases 233-261).
 New in 0.74.1: where a push ends (cases 205-232). Nine rows change with 0.72.1's module swapped in, and no
 other. Six pass there and are denied now: a push from `main` that names no branch before `2>&1` or
 `2>/dev/null` (205, 206), a second push the token parse cannot rebuild, from `main` (216), a quoted `-f` or a

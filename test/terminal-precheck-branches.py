@@ -1473,6 +1473,16 @@ case("257-new-run-the-human-asked-for-ALLOW", _fw("257", FW_BREAK + [CLOSED, YES
 case("258-compact-sent-by-a-program-DENY", _fw("258", FW_BREAK + [
     _user("<command-name>/compact</command-name>\n<command-message>c</command-message>\n<command-args>Conserva tu papel</command-args>"),
     W_FILE], False, NEEDS))
+
+
+
+def _plan(result):
+    return [{"raw": {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "ExitPlanMode", "id": "p1", "input": {}}]}}},
+            {"raw": {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "p1", "content": result}]}}}]
+
+
+case("260-approved-plan-ALLOW", _fw("260", FW_BREAK + _plan("User has approved your plan. You can now start coding.") + [W_FILE], True))
+case("261-plan-not-approved-DENY", _fw("261", FW_BREAK + _plan("Plan mode exited") + [W_FILE], False, NEEDS))
 case("259-goalspec-typed-with-words-ALLOW", _fw("259", FW_BREAK + [
     _user("<command-name>/goalspec:goalspec</command-name>\n<command-args>acepto, publica</command-args>", origin={"kind": "human"}), W_FILE], True))
 case("255-deny-text-does-not-offer-an-unchecked-finding-DENY", _fw("255", FW_BREAK + [W_FILE], False, "one that nobody checked allows no waiver"))
