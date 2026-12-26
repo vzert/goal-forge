@@ -1136,13 +1136,14 @@ catches it: one after another, 47 mutations by 60 cases passed the 30-minute cap
 no-op mutation, which still comes out NOT CAUGHT.
 
 
-## `partner-scope-branches.py` — what the external partner can read (0.74.0)
+## `partner-scope-branches.py` — what the external partner can read (0.74.0, 0.75.0)
 
 `python3 test/partner-scope-branches.py` (and `--selftest`). Covers `hooks/lib/partner_scope.py` and its calls
 in `external-adversary.sh`. A fake `codex` logs the arguments, environment, files and prompt it was given, and
 answers the hook's live check as "holds", "ignored" (an older codex) or "broken". Those cases show what the
-hook asks for and when it refuses; case 40 shows that the profile closes the reads, with the real
-`codex sandbox` (no model, no credential). It is skipped, and says so, where codex is not installed; CI
+hook asks for and when it refuses. Cases 01-62 pin the strict scopes, 70-86 the default, `guarded`: credentials
+closed, everything else open, and no round stopped. The two cases 40 show that each profile does what it says, with
+the real `codex sandbox` (no model, no credential). They are skipped, and say so, where codex is not installed; CI
 installs codex on macOS for it. Not covered: Windows, where the limit is not applied.
 
 ## `external-schema-branches.py` — structured answer and round cap of the external partner (0.68.0)

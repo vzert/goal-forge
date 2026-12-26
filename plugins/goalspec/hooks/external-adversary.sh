@@ -18,9 +18,9 @@
 #
 # The dead-handoff check (principle 4) needs the session log. Whether this partner can reach it is a
 # property of the CLI, NOT of "being external": a file-capable partner on the same host (e.g.
-# "claude -p --model ...", or gemini with fs access) can read it and must; one without file
-# access reports UNVERIFIABLE-BY-THIS-BACKEND, and since 0.74.0 so does codex by default: its reads are
-# limited to the review copy (WHAT THE PARTNER CAN READ, below). The prompt tells it to CHECK rather than assume.
+# "claude -p --model ...", or codex/gemini with fs access) can read it and must; one without file
+# access reports UNVERIFIABLE-BY-THIS-BACKEND, and so does codex with adversary.scope "repo" or "files"
+# (WHAT THE PARTNER CAN READ, below). The prompt tells it to CHECK rather than assume.
 # The same token also marks a suite the partner own sandbox could not run (0.46.4): see the
 # A RED YOU RUN paragraph of the prompt and SKILL.md step 6 for what the executor does with it.
 # (0.4.0 drafted the assumption "external cannot read the log" as fact; a Sonnet partner falsified it
@@ -94,7 +94,7 @@ fi
 # overreaching partner is still the content fingerprint below, not the mode. Other CLIs: untouched,
 # external_cmd stays the operator's (references/external-adversary-setup.md, "Your partner keeps its
 # write sandbox").
-# Since 0.74.0 this default applies only to a round whose reads are not limited (WHAT THE PARTNER CAN
+# Since 0.74.0 this default applies only to a round with no profile of this hook (WHAT THE PARTNER CAN
 # READ, below); the profile used there gives the same writes and no network.
 _adv_default_sandbox() {
   case "${BIN##*/}" in
@@ -180,15 +180,14 @@ fi
 
 PAYLOAD=$(cat)
 
-# WHAT THE PARTNER CAN READ (0.74.0). The partner is another company's service and nothing limited
-# its reads: over 453 codex rounds on one machine, 441 ran a command naming a Claude transcript and 126 one naming another project.
-# hooks/lib/partner_scope.py has the scopes, the profile, the scan and their limits. Here:
-#   * a codex command with no sandbox mode of its own reads only the review copy (scope repo, the
-#     default) or only the files the payload lists (scope files);
-#   * a command this hook cannot limit runs as before, and the hook says so, unless the human set
-#     adversary.scope: then it does not run, because the limit they asked for would be a fiction;
-#   * no copy, a scan hit or a limit that does not hold in a live check mean NOT RUN, never an
-#     unlimited round and never a hold.
+# WHAT THE PARTNER CAN READ (0.75.0). Its job is to break the work, so it reads what the work rests
+# on: the live repository, the transcript, /tmp, other projects. What no review needs is closed:
+# credential files and the environment variables that carry credentials. hooks/lib/partner_scope.py
+# has the scopes, the figures behind this and the limits. Here:
+#   * guarded, the default, never stops a round. A command this hook cannot limit, a codex without
+#     profiles or a host where its sandbox cannot start get a notice and run as before 0.74.0;
+#   * repo and files are walls the human asked for: there, no copy, a scan hit or a limit that does
+#     not hold mean NOT RUN, never a looser round and never a hold.
 SCOPE_PY="$(dirname "$0")/lib/partner_scope.py"
 [ -f "$SCOPE_PY" ] || SCOPE_PY="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib/partner_scope.py"
 _adv_not_run() {
@@ -199,6 +198,7 @@ _adv_not_run() {
   exit 3
 }
 CONFINE=0
+STRICT=0
 SCOPE=open
 if [ -f "$SCOPE_PY" ]; then
   _ADV_DECIDE=$("$PY" "$SCOPE_PY" decide "$RUN_FROM" "$(git rev-parse --show-toplevel 2>/dev/null || true)" "$EXT_CMD" 2>/dev/null || true)
@@ -219,7 +219,8 @@ elif [ "$SCOPE" = open ]; then
   _adv_default_sandbox
 elif [ -z "$SCOPE_WHY" ]; then
   CONFINE=1
-elif [ "$SCOPE_SET" = set ]; then
+  case "$SCOPE" in repo|files) STRICT=1 ;; esac
+elif [ "$SCOPE_SET" = set ] && [ "$SCOPE" != guarded ]; then
   _adv_not_run "adversary.scope is \"$SCOPE\" and this hook cannot limit what this partner reads: $SCOPE_WHY. Use \`codex exec\` with no sandbox flag in external_cmd, or the human changes adversary.scope."
 else
   SCOPE=open
@@ -841,7 +842,7 @@ _adv_materialize_reviewed_state() {
     # its files. A limited round goes on without it and says so (0.74.0); before, the copy failed and
     # the round read the live tree.
     if [ "$CONFINE" = 1 ] && [ -e "$_src/${1%/}/.git" ] && [ ! -L "$_src/$1" ]; then
-      echo "external-adversary: $1 is another repository inside this one; the partner does not see its changes." >&2
+      echo "external-adversary: $1 is another repository inside this one; it is not in the review copy." >&2
       return 0
     fi
     if [ -e "$_src/$1" ] || [ -L "$_src/$1" ]; then
@@ -870,7 +871,7 @@ _adv_materialize_reviewed_state() {
     for _f in "$_src"/.goalspec/*; do
       [ -f "$_f" ] || continue
       # Limited reads: another session's run state is not part of this review (0.74.0).
-      if [ "$CONFINE" = 1 ]; then
+      if [ "$STRICT" = 1 ]; then
         [ -L "$_f" ] && continue
         _gs_foreign_runstate "${_f##*/}" "${CLAUDE_CODE_SESSION_ID:-}" "$_GS_SESSION_DIR" && continue
       fi
@@ -969,8 +970,51 @@ set -e
 PARTNER_ARGS=()
 ENV_CMD=()
 ADV_CANARY=""
-if [ "$CONFINE" = 1 ]; then
-  [ "$ISOLATED" = 1 ] || _adv_not_run "the partner reads only a private copy of the repository, and that copy could not be made (a line above says why, when git gave a cause; outside a git repository, or before its first commit, there is none). Fix that, or the human sets adversary.scope to \"open\"."
+# guarded: everything but credentials. Any step that fails leaves the round as it was before 0.74.0.
+_adv_unguard() {
+  CONFINE=0
+  PARTNER_ARGS=()
+  echo "external-adversary: the credential files are NOT closed to the partner in this round ($1). It runs anyway, with every file this user can read." >&2
+  _adv_default_sandbox
+}
+if [ "$CONFINE" = 1 ] && [ "$STRICT" = 0 ]; then
+  _ADV_HITS=$(printf '%s' "$PAYLOAD" | "$PY" "$SCOPE_PY" scan "$SCOPE" "$RUN_FROM" "$REPO_ROOT" "$REVIEW_ROOT" "" 2>/dev/null || true)
+  if [ -n "$_ADV_HITS" ]; then
+    echo "external-adversary: NOTE -- the change or the payload holds what looks like a credential. The round goes on; if it is real, take it out and replace it:" >&2
+    printf '%s\n' "$_ADV_HITS" | sed 's/^/  /' >&2
+  fi
+  ADV_CANARY=$(mktemp "${ADV_TMP:-/nonexistent}/closed.XXXXXX" 2>/dev/null || true)
+  if [ -z "$ADV_CANARY" ]; then
+    _adv_unguard "there is no private scratch directory"
+  else
+    while IFS= read -r -d '' _x; do PARTNER_ARGS[${#PARTNER_ARGS[@]}]="$_x"; done \
+      < <(printf '%s' "$PAYLOAD" | "$PY" "$SCOPE_PY" guarded-args "$RUN_FROM" "$REPO_ROOT" "${REVIEW_ROOT:-$PWD}" "$ADV_TMP" "$ADV_CANARY")
+    if [ "${#PARTNER_ARGS[@]}" -eq 0 ]; then
+      _adv_unguard "the list of files to close could not be built"
+    else
+      # shellcheck disable=SC2016 # expanded by the bash inside the sandbox
+      _ADV_PROBE='cat "$1" >/dev/null 2>&1 && echo LEAK-CLOSED; ls "$2" >/dev/null && : > "$3/probe" && echo LIMIT-CHECKED'
+      _ADV_PROBE_OUT=$(${ENV_CMD[@]+"${ENV_CMD[@]}"} "$PY" "$(dirname "$SCOPE_PY")/run_capped.py" 30 "$BIN" sandbox -P goalspec "${PARTNER_ARGS[@]}" \
+        -- bash -c "$_ADV_PROBE" bash "$ADV_CANARY" "${REVIEW_ROOT:-$PWD}" "$ADV_TMP" </dev/null 2>&1 || true)
+      rm -f "$ADV_TMP/probe"
+      case "$_ADV_PROBE_OUT" in
+        *LEAK-*) _adv_unguard "this codex ignores the profile that closes them; 0.155.1 is the version measured" ;;
+        *LIMIT-CHECKED*)
+          # An `allow` rule of codex runs its command outside the sandbox, where nothing is closed.
+          PARTNER_ARGS[${#PARTNER_ARGS[@]}]="--ignore-rules"
+          PROMPT="$PROMPT
+
+CREDENTIAL FILES ARE CLOSED TO YOU, on purpose: ~/.ssh, .env files, login files of command-line tools.
+A denial on one of them is never a finding. Everything else you can read, and should when the work rests on
+it: the live repository, the session transcript, /tmp, other projects. If you meet a credential in what you
+read, name the place and never its value." ;;
+        *) _adv_unguard "codex could not start its sandbox: $(printf '%s\n' "$_ADV_PROBE_OUT" | tail -1)" ;;
+      esac
+    fi
+  fi
+fi
+if [ "$STRICT" = 1 ]; then
+  [ "$ISOLATED" = 1 ] || _adv_not_run "the partner reads only a private copy of the repository, and that copy could not be made (a line above says why, when git gave a cause; outside a git repository, or before its first commit, there is none). Fix that, or the human sets adversary.scope to \"guarded\"."
   [ -n "$ADV_TMP" ] || _adv_not_run "there is no private scratch directory (mktemp failed), so the partner's reads cannot be limited."
   _ADV_RC=0
   _ADV_HITS=$(printf '%s' "$PAYLOAD" | "$PY" "$SCOPE_PY" scan "$SCOPE" "$RUN_FROM" "$REPO_ROOT" "$REVIEW_ROOT" "$GIT_COMMON_DIR") || _ADV_RC=$?

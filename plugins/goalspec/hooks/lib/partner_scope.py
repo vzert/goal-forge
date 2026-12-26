@@ -1,29 +1,33 @@
 """partner_scope.py -- what the external partner can read, and what leaves this machine (0.74.0).
 
-WHY. The partner runs on another company's service, and until 0.73 nothing limited what it read:
-codex's `workspace-write` sandbox limits writes and network, not reads. Measured on one machine over
-453 codex reviews (2026-11-21..12-25): 441 ran a command naming a Claude transcript and 126 one naming
-another project. A sentence in
-the prompt ("do not open the rest") is not a limit. So, for `codex exec`:
+WHAT IT IS FOR. The partner has to break the work, so it needs what the work rests on. Measured over
+about 450 codex reviews on one machine (2026-11-21..12-25): 97% read a Claude transcript, 55% files in /tmp,
+27% another project, and of 1,126 blocking findings 187 cite the transcript, 98 a file in /tmp and 79
+another project. 0.74.0 closed all of that by default; 0.75.0 opens it again and closes credentials
+only, which no review needs. For `codex exec`:
 
   scope      adversary.scope in goal.config.json, set by the human:
-               repo   (default) the review copy, this repository's .git, installed programs, scratch
-               files  only the files the payload lists, one `review-file: <path>` line each
-               open   no read limit, as before 0.74.0
+               guarded  (default) everything this user can read except credential files; writes as before
+               open     no read limit
+               repo     only the review copy, this repository's .git, installed programs, scratch
+               files    only the files the payload lists, one `review-file: <path>` line each
              Project file over global file. Of the project files that apply (where the hook was run,
              that repository, the repository reviewed) the strictest wins.
-  args       a codex permission profile with those paths and no network; the user's config.toml is
-             not loaded (its MCP servers and hooks run outside the sandbox).
+  args       a codex permission profile for that scope, with no network.
   unset-env  the names of the environment variables the partner does not get.
+  scan       what looks like a credential in the change and the payload. In guarded it is a notice; in
+             repo and files it reads the whole copy, looks for public IPs and emails too, and stops
+             the round.
   package    builds the `files` copy.
-  scan       stops the round, before anything is sent, on what looks like a credential, a public IP
-             or an email address.
   record     keeps the commands the partner ran.
 
-Declared limits. `repo` includes the git history: a key committed once and removed is still there,
-and the scan reads the files, not the history. The scan knows shapes, not secrets: a password in
-prose passes. It does not read binary files or files over 2 MB. Codex's own web search is not
-limited. Every refusal here means NO ROUND, never a hold.
+guarded never stops a round: a limit that cannot be applied is a notice, and the partner runs as it
+did before 0.74.0. repo and files do stop it (NOT RUN, never a hold): there the human asked for a wall.
+
+Declared limits. guarded closes the files listed in closed_credentials() and the .env files found
+near the work in a few seconds; a credential pasted in a transcript or a document stays readable. The
+scan knows shapes, not secrets, and does not read the git history, binary files or files over 2 MB.
+Codex's own web search is not limited.
 """
 import glob
 import hashlib
@@ -33,11 +37,13 @@ import math
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
 
-SCOPES = ("open", "repo", "files")  # loosest first
+SCOPES = ("open", "guarded", "repo", "files")  # loosest first
+STRICT = ("repo", "files")
 PROFILE = "goalspec"
 MAX_BYTES = 2_000_000
 
@@ -93,15 +99,26 @@ def resolve_scope(run_from, repo):
     found = [_adversary(p)["scope"] for p in _project_configs(run_from, repo) if "scope" in _adversary(p)]
     if not found:
         found = [g["scope"]] if "scope" in g else []
-    home = os.path.realpath(os.path.expanduser("~"))
-    for p in _list(run_from, repo, "read_paths"):
-        real = os.path.realpath(os.path.expanduser(p))
-        if not os.path.isabs(os.path.expanduser(p)) or (home + "/").startswith(real.rstrip("/") + "/"):
-            raise ValueError("adversary.read_paths has %s; name an absolute path that does not hold your home directory" % json.dumps(p))
     for s in found:
         if s not in SCOPES:
-            raise ValueError("adversary.scope is %s; it must be \"repo\", \"files\" or \"open\"" % json.dumps(s))
-    return (max(found, key=SCOPES.index), True) if found else ("repo", False)
+            raise ValueError("adversary.scope is %s; it must be \"guarded\", \"open\", \"repo\" or \"files\"" % json.dumps(s))
+    scope, was_set = (max(found, key=SCOPES.index), True) if found else ("guarded", False)
+    bad = read_paths(run_from, repo)[1]
+    if bad and scope in STRICT:
+        raise ValueError("adversary.read_paths has %s; name an absolute path that does not hold your home directory" % bad[0])
+    return scope, was_set
+
+
+def read_paths(run_from, repo):
+    """-> (usable paths, entries that cannot be used). guarded goes on without the second."""
+    home, good, bad = os.path.realpath(os.path.expanduser("~")), [], []
+    for p in _list(run_from, repo, "read_paths"):
+        full = os.path.expanduser(p)
+        if not os.path.isabs(full) or (home + "/").startswith(os.path.realpath(full).rstrip("/") + "/"):
+            bad.append(json.dumps(p))
+        else:
+            good.append(full)
+    return good, bad
 
 
 def _list(run_from, repo, key):
@@ -150,7 +167,7 @@ def _user_toml():
     return top
 
 
-def cannot_confine(cmd):
+def cannot_confine(cmd, scope):
     """-> why this hook cannot limit the reads of this command, or ''."""
     words = cmd.split()
     if not words or os.path.basename(words[0]) != "codex":
@@ -161,6 +178,8 @@ def cannot_confine(cmd):
         return "external_cmd sets its own sandbox mode or profile"
     if os.name == "nt":
         return "not measured on Windows"
+    if scope not in STRICT:
+        return ""  # the user's codex config stays loaded, so nothing in it is lost
     top = _user_toml()
     if top.get("model_provider", '"openai"').strip("\"'") != "openai" or "openai_base_url" in top or "chatgpt_base_url" in top:
         return "~/.codex/config.toml sets where the model runs, which needs that file loaded"
@@ -209,8 +228,19 @@ ENV_CODEX = {"CODEX_HOME", "OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL",
              "CODEX_CA_CERTIFICATE", "XDG_RUNTIME_DIR"}
 
 
+SECRET_NAME = re.compile(r"TOKEN|JWT|COOKIE|AUTH_CONFIG|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|(ACCESS|PRIVATE|ENCRYPTION|SIGNING|AUTH)_?KEY|_KEY$|^SSH_AUTH_SOCK$", re.I)
+
+
 def unset_env():
+    """repo and files: what the codex process itself does not get."""
     return sorted(k for k in os.environ if k not in ENV_KEEP | ENV_CODEX and not k.startswith("LC_") and k != "_")
+
+
+def hidden_env():
+    """guarded: what the commands codex runs do not get. The codex process keeps it: the key of the
+    user's model provider is one of these, and without it the round is lost (review of 0.75.0)."""
+    named = {k for k, v in os.environ.items() if SECRET_NAME.search(k) or find(v.encode("utf-8", "replace"), False)}
+    return sorted(named | {"OPENAI_API_KEY", "CODEX_API_KEY"})
 
 
 # What programs need from /etc; every other entry (hosts, cron, the web server) is closed one by one.
@@ -263,6 +293,112 @@ def codex_args(cmd, codex, review, common, scratch, extra):
     if "model_reasoning_effort" in top and "model_reasoning_effort" not in cmd:
         only += ["-c", "model_reasoning_effort=" + top["model_reasoning_effort"]]
     return both, only
+
+
+# Credential files and directories under HOME that no review needs.
+HOME_SECRETS = (".ssh", ".secrets", ".gnupg", ".aws", ".azure", ".kube", ".config/gh", ".config/gcloud", ".config/op", ".docker/config.json",
+                ".netrc", ".git-credentials", ".npmrc", ".pypirc", ".pgpass", ".vault-token",
+                ".config/.wrangler", ".wrangler", ".config/doctl", ".gemini/oauth_creds.json", ".local/share/keyrings", "Library/Keychains",
+                "Library/Preferences/.wrangler")
+# Settings files that are ordinary reading unless they hold a credential: closed only then.
+HOME_MAYBE = (".claude.json", ".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml", ".bashrc", ".bash_profile",
+              ".profile", ".zshrc", ".zshenv", ".zprofile", ".envrc", ".bash_history", ".zsh_history", ".python_history")
+# Closed by name; the second group only when it holds a credential: a public certificate, a sample or a
+# config with no key is part of the work.
+ENV_FILE = re.compile(r"^(\.env(\..+)?|\.dev\.vars(\..+)?|id_(rsa|dsa|ecdsa|ed25519)|.+\.(p12|pfx))$")
+MAYBE_FILE = re.compile(r"^(.+\.(env|pem|key)|\.mcp\.json|credentials\.json|service[-_]?account.*\.json)$")
+ENV_SAMPLE = re.compile(r"example|sample|template|\.dist$|\.pub$", re.I)
+SKIP_DIRS = {"node_modules", ".git", "__pycache__", ".venv", "venv", ".cache", ".nvm", ".npm", "Library", ".Trash", "site-packages"}
+CONFIG_FILE = re.compile(r"\.(json|ya?ml|toml|ini|conf|cfg)$|^(config|credentials|token|hosts)$")
+WALK_SECONDS = 4
+# Each closed path slows every command the partner runs: 0.3 s with 1, 1.25 s with 301, 10.8 s with 1,001
+# (codex 0.155.1, Linux). The first ones are the ones that matter most.
+MAX_CLOSED = 200
+
+
+def _holds_credential(path):
+    try:
+        if os.path.getsize(path) > MAX_BYTES:
+            return False
+        with open(path, "rb") as fh:
+            return bool(find(fh.read(), False))
+    except OSError:
+        return False
+
+
+def closed_credentials(repo, payload, allowed):
+    """-> (paths the partner does not get, a note when the list is not whole). Walks the repository,
+    the directories the payload names and the repository's neighbours: that is where a reviewer goes.
+    Nothing in the review copy is closed: what git tracks is the work, and its suites may need it."""
+    home = os.path.expanduser("~")
+    end, out, note = time.time() + WALK_SECONDS, [], ""
+    keep = [os.path.realpath(a) for a in allowed]
+
+    def close(p, must_hold=False):
+        real = os.path.realpath(p)  # a link cannot be mounted over; its target can
+        try:
+            mode = os.stat(real).st_mode
+        except OSError:
+            return
+        # Only files and directories: a link to /dev/null closed the device, and a named pipe hung the read.
+        if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)) or any(real == k or real.startswith(k + os.sep) for k in keep + out):
+            return
+        if must_hold and not (stat.S_ISREG(mode) and _holds_credential(real)):
+            return
+        out.append(real)
+
+    for p in HOME_SECRETS:
+        close(os.path.join(home, p))
+    close(os.path.join(_codex_home(), "auth.json"))
+    close(os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(home, ".claude"), ".credentials.json"))
+    for p in HOME_MAYBE:
+        close(os.path.join(home, p), True)
+    roots = [(os.path.join(home, ".config"), 3, True)]  # login files of tools this list does not name
+    roots += [(repo, 8, False)] if repo else []
+    for m in re.finditer(r"(?<![\w.~/-])(~?/[\w@%+=:,./-]+)", payload):
+        p = os.path.expanduser(m.group(1).rstrip(".,:"))
+        p = p if os.path.isdir(p) else os.path.dirname(p)
+        if p.count(os.sep) >= 2 and os.path.isdir(p):
+            roots.append((p, 4, False))
+    if repo:
+        roots.append((os.path.dirname(repo), 6, False))
+    been = set()
+    for root, depth, config in roots:
+        base = root.rstrip(os.sep).count(os.sep)
+        for d, subs, files in os.walk(root):
+            if time.time() > end:
+                note = "the search was cut at %d s" % WALK_SECONDS
+                break
+            level = d.count(os.sep) - base
+            if (d, level) in been:
+                subs[:] = []
+                continue
+            been.add((d, level))
+            subs[:] = [] if level >= depth else sorted(x for x in subs if x not in SKIP_DIRS)
+            for f in files:
+                if ENV_FILE.match(f) and not ENV_SAMPLE.search(f):
+                    close(os.path.join(d, f))
+                elif MAYBE_FILE.match(f) or config and CONFIG_FILE.search(f):
+                    close(os.path.join(d, f), True)
+    if len(out) > MAX_CLOSED:
+        note = "%d more were found and are left open" % (len(out) - MAX_CLOSED)
+    return out[:MAX_CLOSED], note
+
+
+def guarded_args(repo, review, scratch, canary, payload, allowed):
+    closed, cut = closed_credentials(repo, payload, allowed)
+    fs = {":root": "read"}
+    if repo:
+        fs[os.path.realpath(repo)] = "read"  # also when it lives under /tmp, which is writable below
+    for p in (review, scratch, "/tmp"):  # /tmp: codex's workspace-write gives it too
+        if os.path.isdir(p):
+            fs[os.path.realpath(p)] = "write"
+    for p in closed + [os.path.realpath(canary)]:
+        fs[p] = "none"
+    table = "{" + ",".join("%s=%s" % (json.dumps(k), json.dumps(v)) for k, v in fs.items()) + "}"
+    hide = json.dumps(hidden_env(), separators=(",", ":"))
+    return ["-c", "default_permissions=" + json.dumps(PROFILE), "-c", "permissions.%s.filesystem=%s" % (PROFILE, table),
+            "-c", "permissions.%s.network={enabled=false}" % PROFILE, "-c", "shell_environment_policy.exclude=" + hide], len(closed), cut
 
 
 # --- the `files` package --------------------------------------------------------------------------
@@ -389,8 +525,9 @@ def scan(scope, review, common, payload, allow):
                 line = line_of(at) if line_of else data.count(b"\n", 0, at) + 1
                 found.append((kind, "%s:%s" % (name, line), _mark(value)))
 
-    add(payload.encode("utf-8", "replace"), "(payload)", True)
-    if common:
+    strict = scope in STRICT
+    add(payload.encode("utf-8", "replace"), "(payload)", strict)
+    if common and strict:
         for path in [os.path.join(common, "config")] + glob.glob(os.path.join(common, "modules", "**", "config"), recursive=True):
             try:
                 with open(path, "rb") as fh:
@@ -409,7 +546,7 @@ def scan(scope, review, common, payload, allow):
     untracked = set(_git(review, "ls-files", "-z", "-o", "--exclude-standard", must=True).split("\0"))
     for n in sorted(set(filter(None, names))):
         p = os.path.join(review, n)
-        if os.path.islink(p) or not os.path.isfile(p):
+        if os.path.islink(p) or not os.path.isfile(p) or not (strict or n in untracked):
             continue
         try:
             if os.path.getsize(p) > MAX_BYTES:
@@ -423,8 +560,8 @@ def scan(scope, review, common, payload, allow):
         if b"\0" in data[:8000]:
             unread += 1
             continue
-        add(data, n, scope == "files" or n in untracked or n.startswith(".goalspec"))
-    if scope == "repo":
+        add(data, n, strict and (scope == "files" or n in untracked or n.startswith(".goalspec")))
+    if scope != "files":
         # The rest of the repository may be full of addresses; the change is what this round adds.
         # The user's git config can drop or rename the a/ b/ prefixes and quote accented names: pinned here.
         diff = _git(review, "-c", "core.quotepath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicprefix=false",
@@ -450,10 +587,10 @@ def scan(scope, review, common, payload, allow):
                     with open(p, "rb") as fh:
                         data = fh.read()
                     if b"\0" not in data[:8000]:
-                        add(data, n, True)
+                        add(data, n, strict)
         for name, rows in added.items():
             text = "\n".join(r for _, r in rows).encode("utf-8", "replace")
-            add(text, name, True, lambda at, t=text, r=rows: r[t.count(b"\n", 0, at)][0])
+            add(text, name, strict, lambda at, t=text, r=rows: r[t.count(b"\n", 0, at)][0])
     return sorted(set(found)), unread
 
 
@@ -509,12 +646,21 @@ def main(argv):
         except ValueError as e:
             print("invalid\tset\t%s" % e)
             return 0
-        print("%s\t%s\t%s" % (scope, "set" if was_set else "unset", cannot_confine(a[2])))
+        print("%s\t%s\t%s" % (scope, "set" if was_set else "unset", cannot_confine(a[2], scope)))
     elif op in ("args-both", "args-exec"):  # <run_from> <repo> <cmd> <review> <common> <scratch>
         both, only = codex_args(a[2], a[2].split()[0], a[3], a[4], a[5], _list(a[0], a[1], "read_paths"))
         _emit(both if op == "args-both" else only)
     elif op == "unset-env":
         _emit(unset_env())
+    elif op == "guarded-args":  # <run_from> <repo> <review> <scratch> <canary>, payload on stdin
+        good, bad = read_paths(a[0], a[1])
+        args, n, cut = guarded_args(a[1], a[2], a[3], a[4], sys.stdin.read(), good)
+        sys.stderr.write("external-adversary: the partner reads everything you can except %d credential file(s) or folder(s)%s.\n"
+                         % (n, "; " + cut + ", so some may stay readable" if cut else ""))
+        if bad:
+            sys.stderr.write("external-adversary: adversary.read_paths %s ignored: name an absolute path that does not hold your "
+                             "home directory.\n" % ", ".join(bad))
+        _emit(args)
     elif op == "package":  # <repo> <dest>, payload on stdin
         try:
             print("\n".join(package(a[0], a[1], sys.stdin.read())))

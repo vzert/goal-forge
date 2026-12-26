@@ -589,7 +589,7 @@ goal-forge/
     hooks/enable-autoupdate.sh            # SessionStart: idempotently enables marketplace auto-update
     hooks/announce-checkpoint-name.sh     # SessionStart: names this session's checkpoint file; after a compaction, reminds the agent to reread it
     hooks/external-adversary.sh           # optional: route the adversary to a different model/CLI
-    hooks/lib/partner_scope.py            # what that model/CLI can read, and the scan before sending
+    hooks/lib/partner_scope.py            # what that model/CLI can read: everything but credentials, unless adversary.scope says less
     hooks/route-external-adversary.sh     # PreToolUse nudge toward a configured external backend (fail-open, silent on error)
     hooks/remind-quote-verdict.sh         # PostToolUse nudge: quote the verdict before you forget it
     hooks/remind-handback-verdict.sh      # SubagentStop records a background adversary's verdict lines (and UserPromptSubmit also reads a just-written adversary report itself, for when it runs first); UserPromptSubmit reminds the executor to quote them, or that a report came back with no usable verdict
