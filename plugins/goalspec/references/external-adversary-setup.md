@@ -171,13 +171,14 @@ With `repo` and `files`:
   tokens. `~/.codex/config.toml` is not loaded (its MCP servers and hooks run outside the sandbox) except
   `model` and `model_reasoning_effort`; connectors, plugins and the browser are off.
 - **A scan runs before anything is sent.** It looks for credentials in the whole copy and the payload. It
-  looks for public IP addresses and emails in the payload and in what the change adds, and with `files` in
+  looks for public IP addresses and emails (not `noreply@`, `git@` or example domains) in the payload and in what the change adds, and with `files` in
   every file. A hit stops the round and names the file, the line and a `sha256:` mark, never the value. For
   a fixture, the human adds that mark to `adversary.scan_allow` (a list). It accepts one exact value, never a
   file or a folder: a real credential added there later still stops the round.
 - **The session transcript is out of reach**, so the partner reports the dead-handoff check as
   `UNVERIFIABLE-BY-THIS-BACKEND`. The goal-adversary subagent still does that check on every run.
-- A toolchain outside the system directories that the partner cannot find goes in `adversary.read_paths` (a list).
+- A toolchain outside the system directories that the partner cannot find goes in `adversary.read_paths` (a list of absolute
+  paths). The partner reads whatever you put there; `/` and your home directory are refused.
 
 **Not limited:** a CLI other than codex, a codex command with its own sandbox mode, profile or `--add-dir`, a
 `~/.codex/config.toml` that sets `model_provider` or a base URL, and Windows. With no `adversary.scope` set such a round runs as before and the hook says
@@ -192,7 +193,7 @@ still within reach: replace it. Codex's own web search stays on.
 Each codex round leaves a record of the commands the partner ran in
 `~/.local/state/goalspec/external-log/` (`$XDG_STATE_HOME` when set), readable only by you.
 
-Every refusal prints `NOT RUN (goalspec external adversary): <why>` and exits 3. A round stopped from
+Every refusal in this section prints `NOT RUN (goalspec external adversary): <why>` and exits 3. A round stopped from
 outside prints `NOT FINISHED (goalspec external adversary): …`. Neither is a verdict.
 
 ## Contract

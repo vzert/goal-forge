@@ -93,6 +93,11 @@ def resolve_scope(run_from, repo):
     found = [_adversary(p)["scope"] for p in _project_configs(run_from, repo) if "scope" in _adversary(p)]
     if not found:
         found = [g["scope"]] if "scope" in g else []
+    home = os.path.realpath(os.path.expanduser("~"))
+    for p in _list(run_from, repo, "read_paths"):
+        real = os.path.realpath(os.path.expanduser(p))
+        if not os.path.isabs(os.path.expanduser(p)) or (home + "/").startswith(real.rstrip("/") + "/"):
+            raise ValueError("adversary.read_paths has %s; name an absolute path that does not hold your home directory" % json.dumps(p))
     for s in found:
         if s not in SCOPES:
             raise ValueError("adversary.scope is %s; it must be \"repo\", \"files\" or \"open\"" % json.dumps(s))
@@ -320,7 +325,9 @@ KEY = re.compile(
     rb"|\bAKIA[A-Z0-9]{16}\b|\bxox[abprs]-[A-Za-z0-9-]{20,}|\bAIza[A-Za-z0-9_-]{35}"
     rb"|\beyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{20,}|\b[sr]k_live_[A-Za-z0-9]{20,}")
 # Run over the lowercased text: with re.I it has no literal prefix to jump to and is many times slower.
-ASSIGN = re.compile(rb"(?:token|secret|passw(?:or)?d|api_?key)[\"']?\s{0,3}[:=]\s{0,3}[\"']?([a-z0-9+/_=-]{20,})")
+ASSIGN = re.compile(rb"(?:(?:token|secret|passw(?:or)?d|(?:api|access|secret|private|encryption|signing|auth)[_-]?key)[\"']?\s{0,3}[:=]\s{0,3}"
+                    rb"|\bbearer\s{1,3})[\"']?([a-z0-9+/_=-]{20,})")
+URL_PASS = re.compile(rb"://[^/\s:@\"'<>{}$]{1,64}:([^@\s/\"'<>{}$*]{8,128})@")  # postgres://user:pass@host
 KEY_HINTS = (b"-----BEGIN", b"sk-", b"gh", b"AKIA", b"xox", b"AIza", b"eyJ", b"k_live_")
 IP = re.compile(rb"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?!\w|\.\w)")
 IP6 = re.compile(rb"(?<![\w:.])[23][0-9A-Fa-f]{3}:(?:[0-9A-Fa-f]{0,4}:){1,6}[0-9A-Fa-f]{0,4}(?![\w:])")  # 2000::/3
@@ -347,6 +354,9 @@ def find(data, people):
     for m in ASSIGN.finditer(data.lower()):  # bytes.lower() keeps every offset
         if _random(data[m.start(1):m.end(1)]):
             out.append(("credential", m.start(1), data[m.start(1):m.end(1)]))
+    for m in URL_PASS.finditer(data) if b"://" in data else ():
+        if re.search(rb"[0-9]", m.group(1)) and re.search(rb"[A-Za-z]", m.group(1)):
+            out.append(("credential", m.start(1), m.group(1)))
     if people:
         for m in list(IP.finditer(data)) + list(IP6.finditer(data)):
             s = m.group(0).decode()

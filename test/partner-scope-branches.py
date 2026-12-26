@@ -217,6 +217,20 @@ def scan_crashes(c):
     return c.has(r, ("said", "could not finish" in c.err), ("blamesdata", "looks like private data" in c.err))
 
 
+def credential_forms(c):
+    """Each form alone is seen; placeholders and code that names a variable are not."""
+    sys.path.insert(0, os.path.join(c.plugin, "hooks", "lib"))
+    code = ("import sys, json; sys.path.insert(0, sys.argv[1]); import partner_scope as s; "
+            "print(json.dumps([len(s.find(x.encode(), False)) for x in json.loads(sys.argv[2])]))")
+    v = "AbCdEfGhIj" + "KlMnOpQrStUvWxYz0123456789"
+    seen = ["AWS_SECRET_ACCESS_KEY=" + v, "Authorization: Bearer " + v, "ENCRYPTION_KEY: '%s'" % v, '"api_key": "%s"' % v,
+            "postgres://app:s3cr" + "etPass9@db/x"]
+    unseen = ["postgres://user:password@host/db", "https://u:${DB_PASS1}@h", "bearer token_from_the_environment", "access_key = config.get('x')"]
+    r = subprocess.run([sys.executable, "-B", "-c", code, os.path.join(c.plugin, "hooks", "lib"), json.dumps(seen + unseen)],
+                       capture_output=True, text=True)
+    return r.stdout.strip() or r.stderr[-200:]
+
+
 def linked_worktree(c):
     c.put(".gitignore", ".env\n.goalspec/\n.claude/\n")
     c.commit()
@@ -475,6 +489,10 @@ CASES = [
     ("56-broken-global-config", broken_global, "notrun+named-blamesdata"),
     ("57-scan-crashes", scan_crashes, "notrun+said-blamesdata"),
     ("58-config-flat-key", bad_config('{"adversary.scope": "files"}'), "notrun"),
+    ("59-credential-forms", credential_forms, "[1, 1, 1, 1, 1, 0, 0, 0, 0]"),
+    ("60-read-paths-root", bad_config('{"adversary": {"read_paths": ["/"]}}'), "notrun"),
+    ("61-read-paths-home", bad_config('{"adversary": {"read_paths": ["~"]}}'), "notrun"),
+    ("62-read-paths-toolchain", bad_config('{"adversary": {"read_paths": ["/opt/tool"]}}'), "ran"),
     ("53-linked-worktree-of-files", linked_worktree, "notrun+files"),
     ("54-nested-repository", nested, "ran+said+absent"),
     ("40-real-codex", real, "copy git write scratch python"),
