@@ -288,7 +288,7 @@ compacts a little before that size.
 hook reminds the agent to reread that file and the step it was at; it cannot make it. A goal-spec that exists only as text in the
 conversation has no such copy; since 0.76.0 a second hook makes one right before every compaction, manual or automatic. It copies
 from the transcript, word for word, the goal-spec, the user's last messages and answers, the questions with no answer and
-the background tasks still running, and tells the summary where they are. It needs nothing from the agent and never delays
+the background tasks with no final report yet, and tells the summary where they are. It needs nothing from the agent and never delays
 or blocks the compaction. The copy lives until the session ends. No hook can start a compaction by itself: for that, leave automatic compaction on.
 
 What was seen, in scripted audits with planted faults (one user's machine, Opus 5.5, 12 sessions in all):

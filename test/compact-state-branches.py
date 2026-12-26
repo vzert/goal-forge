@@ -221,18 +221,38 @@ def moved_tasks(c):
     c.tool("TaskStop", {"task_id": "bg-parada"}, "s1", "stopped")
     for a in ("ag-sigue", "ag-listo"):
         c.tool("Agent", {"description": a, "subagent_type": "x"}, a, "Async agent launched", toolUseResult={"isAsync": True, "agentId": a})
-        c.queued("<task-notification>\n<task-id>%s</task-id></task-notification>" % a, "task-notification")
-    c.tool("SendMessage", {"to": "ag-sigue", "message": "otra"}, "m1", "sent")
+        c.queued("<task-notification>\n<task-id>%s</task-id>\n<status>completed</status></task-notification>" % a, "task-notification")
+    c.tool("SendMessage", {"to": "ag-sigue", "message": "otra"}, "m1", "sent", toolUseResult={"resumedAgentId": "ag-sigue"})
     c.compact()
     p = c.part("Background tasks")
     return marks(("timeout", "bg-tiempo" in p), ("STOPPED", "bg-parada" in p), ("again", "ag-sigue" in p), ("DONE", "ag-listo" in p))
+
+
+def not_over_yet(c):
+    """What looks like an end and is not: a monitor's event, an agent's message midway. And two ends
+    and launches seen in real transcripts: a final hand-back, a workflow, an agent resumed by its name."""
+    c.say(SPEC)
+    c.tool("Monitor", {"command": "tail -f x", "description": "vigila"}, "o1", "ok", toolUseResult={"taskId": "mon-1"})
+    c.queued("<task-notification>\n<task-id>mon-1</task-id>\n<event>linea</event></task-notification>", "task-notification")
+    c.tool("Workflow", {"name": "flujo"}, "w1", "ok", toolUseResult={"status": "async_launched", "taskId": "wf-1", "runId": "r"})
+    c.tool("TaskCreate", {"subject": "pendiente"}, "tc", "ok", toolUseResult={"taskId": "todo-1"})
+    for a in ("ag-habla", "ag-entrega", "ag-nombre"):
+        c.tool("Agent", {"description": a, "subagent_type": "x"}, a, "ok", toolUseResult={"isAsync": True, "agentId": a})
+    c.human("<agent-message from=\"ag-habla\">voy a la mitad</agent-message>", origin={"kind": "peer", "from": "ag-habla"})
+    for a in ("ag-entrega", "ag-nombre"):
+        c.human("<agent-message from=\"%s\">listo</agent-message>" % a, origin={"kind": "peer", "from": a, "handback": True})
+    c.tool("SendMessage", {"to": "obrero", "message": "sigue"}, "m1", "ok", toolUseResult={"resumedAgentId": "ag-nombre"})
+    c.compact()
+    p = c.part("Background tasks")
+    return marks(("monitor", "mon-1" in p), ("workflow", "wf-1" in p), ("midway", "ag-habla" in p), ("byname", "ag-nombre" in p),
+                 ("HANDEDBACK", "ag-entrega" in p), ("TODO", "todo-1" in p))
 
 
 def tasks(c):
     c.say(SPEC)
     c.tool("Bash", {"command": "sleep 9", "description": "espera larga", "run_in_background": True}, "b1", "started", toolUseResult={"backgroundTaskId": "bg-viva"})
     c.tool("Bash", {"command": "sleep 1", "run_in_background": True}, "b2", "started", toolUseResult={"backgroundTaskId": "bg-lista"})
-    c.human("<task-notification>\n<task-id>bg-lista</task-id></task-notification>", origin={"kind": "task-notification"})
+    c.human("<task-notification>\n<task-id>bg-lista</task-id>\n<status>completed</status></task-notification>", origin={"kind": "task-notification"})
     c.tool("Agent", {"prompt": "x", "description": "revisor", "subagent_type": "goalspec:goal-adversary"}, "a1", "Async agent launched",
            toolUseResult={"isAsync": True, "agentId": "ag-vivo"})
     c.compact()
@@ -299,6 +319,7 @@ CASES = [
     ("17-second-compaction-after-the-close", second_compaction, "+had-FILE-OUT-NOTE"),
     ("18-spec-written-to-a-file", written_spec, "+copied+where"),
     ("19-tasks-that-changed-state", moved_tasks, "+timeout-STOPPED+again-DONE"),
+    ("20-not-over-yet", not_over_yet, "+monitor+workflow+midway+byname-HANDEDBACK-TODO"),
     ("14-long-texts", long_things, "+bounded+last-FIRST+saysso"),
 ]
 
@@ -331,6 +352,8 @@ MUTATIONS = [
     ("queued messages are lost", LIB, 'ev.get("type") == "attachment" and', "False and", ("07",)),
     ("the window starts at the spec", LIB, 'since = "" if close is None else', 'since = items[first].get("timestamp") if close is None else', ("16",)),
     ("the old copy stays", LIB, "        os.remove(os.path.join(old, NAME))", "        pass", ("17",)),
+    ("an event ends a task", LIB, "and STATUS.search(text[:4000])", "", ("20",)),
+    ("any message ends an agent", LIB, 'if origin.get("handback"):', 'if origin.get("from"):', ("20",)),
     ("texts are not cut", LIB, "if len(text) <= n else", "if True else", ("14",)),
 ]
 

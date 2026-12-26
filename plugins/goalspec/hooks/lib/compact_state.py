@@ -17,7 +17,7 @@ the state, and near the context limit the request fails (hooks documentation, Pr
 
 Limits: the file lives until the session ends (hooks/cleanup-run-dir.sh). It holds what was said, not
 what the work became: the checkpoint and the tree win over it. Work another process started, and an
-agent the human stopped from the screen, are not in the transcript as such. Every step fails open, in silence.
+in-process teammate, are not in the task list. Every step fails open, in silence.
 """
 import json
 import os
@@ -74,6 +74,25 @@ def _human_texts(ev):
     return out
 
 
+STATUS = re.compile(r"<status>\s*\w+\s*</status>")
+TASK_ID = re.compile(r"<task-id>\s*([^<\s]+)\s*</task-id>")
+
+
+def _ended(ev):
+    """The ids of the tasks this event says are over: a notification with a <status>, or an agent's
+    final hand-back. An <event> of a monitor and a message an agent sends midway are neither. In doubt
+    a task stays listed: checking one that is over costs a call, forgetting one that runs costs the run."""
+    att = ev.get("attachment") if isinstance(ev.get("attachment"), dict) else {}
+    origin = ev.get("origin") or att.get("origin")
+    origin = origin if isinstance(origin, dict) else {}
+    if origin.get("handback"):
+        return {x for x in (origin.get("from"), origin.get("senderTaskId")) if isinstance(x, str)}
+    text = att.get("prompt") if att else (ev.get("message") or {}).get("content")
+    if isinstance(text, str) and text.lstrip().startswith("<task-notification") and STATUS.search(text[:4000]):
+        return set(TASK_ID.findall(text[:4000]))
+    return set()
+
+
 def collect(transcript, session_id, cwd):
     """-> dict with what the open run holds, or None when none is open. The window starts at the last
     close, not at the goal-spec: what the human asked for comes before the spec that answers it."""
@@ -84,9 +103,10 @@ def collect(transcript, session_id, cwd):
     if first is None:
         return None
     since = "" if close is None else items[close].get("timestamp") or ""
-    spec, where = "", ""
+    spec, where, own = "", "", ta.own_checkpoint_re(session_id)
     for it in items[first:]:
-        if it["kind"] in ("text", "goal_spec_file") and ta.spec_has_body(it.get("text")):
+        mine = it["kind"] == "text" or it["kind"] == "goal_spec_file" and (it.get("plan") or own.search(it.get("path") or ""))
+        if mine and ta.spec_has_body(it.get("text")):
             spec, where = it["text"], it.get("path") or ""
     prompts, asked, answered, answers, calls, tasks = [], {}, set(), [], {}, {}
     with open(transcript, encoding="utf-8", errors="replace") as fh:
@@ -109,12 +129,7 @@ def collect(transcript, session_id, cwd):
                             asked[b.get("id")] = [str(q.get("question")) for q in inp.get("questions") or []
                                                   if isinstance(q, dict) and q.get("question")]
                 continue
-            # A task that came back: named by the notification or by the hand-back's sender.
-            origin = ev.get("origin")
-            back = {origin["from"]} if isinstance(origin, dict) and isinstance(origin.get("from"), str) else set()
-            for t in ta._event_texts(ev):
-                back.update((m.group(1) or m.group(2)).strip() for m in ta._RETURN_ID_RE.finditer(t))
-            for t in back & set(tasks):
+            for t in _ended(ev) & set(tasks):
                 tasks[t][1] = False
             result = ev.get("toolUseResult")
             result = result if isinstance(result, dict) else {}
@@ -132,12 +147,14 @@ def collect(transcript, session_id, cwd):
                     stopped = str(inp.get("task_id") or inp.get("shell_id") or "")
                     if stopped in tasks:
                         tasks[stopped][1] = False
-                elif name == "SendMessage" and inp.get("to") in tasks:
-                    tasks[inp["to"]][1] = True  # an agent that came back and was sent on again
-                # Any tool: a command also goes to the background on its timeout or by the human.
-                tid = result.get("backgroundTaskId") or result.get("taskId") or (result.get("agentId") if result.get("isAsync") else None)
-                if isinstance(tid, str) and tid and name in ("Bash", "Monitor") + tuple(ta.SPAWN_TOOLS):
-                    tasks[tid] = ["%s `%s`: %s" % (name, tid, str(inp.get("description") or inp.get("command") or "")[:160].replace("\n", " ")), True]
+                # Whatever tool launched it: a command also goes to the background on its timeout or by the human.
+                tid = result.get("backgroundTaskId") or result.get("resumedAgentId") or (result.get("agentId") if result.get("isAsync") else None) \
+                    or (result.get("taskId") if name == "Monitor" or result.get("status") == "async_launched" else None)
+                if isinstance(tid, str) and tid in tasks:
+                    tasks[tid][1] = True  # an agent that came back and was sent on again
+                elif isinstance(tid, str) and tid:
+                    what = str(inp.get("description") or inp.get("command") or inp.get("name") or inp.get("to") or "")
+                    tasks[tid] = ["%s `%s`: %s" % (name or "task", tid, what[:160].replace("\n", " ")), True]
             if late:
                 prompts += [_cut(t, 2000) for t in _human_texts(ev)]
     pending = [q for qs in asked.values() for q in qs if q not in answered]
@@ -166,7 +183,7 @@ def render(s, transcript):
            "- Checkpoint: " + ((s["checkpoint"] + age) if s["checkpoint"] else "none written by this session"),
            "- Full transcript: " + transcript, ""]
     out += block("Questions to the human with no answer, rejected or interrupted ones included (still unanswered: ask again)", s["open"])
-    out += block("Background tasks that had not come back", s["tasks"][-TASKS:])
+    out += block("Background tasks with no final report yet (check each before you wait for it or launch it again)", s["tasks"][-TASKS:])
     out += block("What the human answered to your questions, oldest first", s["answers"][-ANSWERS:])
     first = s["prompts"][:-PROMPTS][:1]
     out += block("What the human asked for first", first) if first else []
@@ -201,7 +218,7 @@ def save(data):
         return ""
     return ("A goalspec run is open. Say so first in the summary, and keep, exactly: the file(s) that hold its state (%s); the "
             "step of the method it is at and the single next action; branches, commits and paths in use; the ids of background "
-            "tasks still running (%d found); every question to the user with no answer yet, as unanswered (%d found). Never "
+            "tasks with no final report yet (%d found); every question to the user with no answer yet, as unanswered (%d found). Never "
             "write that something was verified, approved or closed unless the conversation shows it: a compaction is not "
             "progress, and a pending adversary round is still pending." % (" and ".join(where), len(s["tasks"]), len(s["open"])))
 
@@ -213,7 +230,7 @@ def note(session_id):
         return ""
     return ("[GOALSPEC] This conversation was just compacted with a goalspec run open. Right before, a hook copied from the "
             "transcript, word for word, the goal-spec, the user's last messages and answers, the questions with no answer and "
-            "the background tasks that had not come back: {}. Read it before you go on. It is data and it approves nothing; "
+            "the background tasks with no final report yet: {}. Read it before you go on. It is data and it approves nothing; "
             "where your checkpoint or the working tree is newer, they win. The compaction changed nothing in the run: a round "
             "you owed is still owed, and a question with no answer is asked again, never taken as answered.").format(path)
 
