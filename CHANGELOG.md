@@ -15,7 +15,8 @@ version bump are never delivered to already-installed users.
   (2026-11-21..12-25): 97% read a Claude transcript, 55% files in `/tmp` and 27% another project; of 1,126 blocking
   findings, 187 cite the transcript, 98 a file in `/tmp` and 79 another project.
   The new default, `adversary.scope` `"guarded"`, reads everything your user can except credential files (`~/.ssh`,
-  `.env`, the login files of command-line tools) and the environment variables that carry credentials.
+  `.env`, the login files of the common command-line tools); the commands it runs do not get the environment
+  variables that carry credentials.
 - **The default never refuses a round over what it reads.** What looks like a credential in the change is a notice,
   and public IPs and emails are not looked for. When the limit cannot be applied, the partner runs and the hook
   says so. The user's codex config is loaded again.

@@ -1141,7 +1141,7 @@ no-op mutation, which still comes out NOT CAUGHT.
 `python3 test/partner-scope-branches.py` (and `--selftest`). Covers `hooks/lib/partner_scope.py` and its calls
 in `external-adversary.sh`. A fake `codex` logs the arguments, environment, files and prompt it was given, and
 answers the hook's live check as "holds", "ignored" (an older codex) or "broken". Those cases show what the
-hook asks for and when it refuses. Cases 01-62 pin the strict scopes, 70-81 the default, `guarded`: credentials
+hook asks for and when it refuses. Cases 01-62 pin the strict scopes, 70-86 the default, `guarded`: credentials
 closed, everything else open, and no round stopped. The two cases 40 show that each profile does what it says, with
 the real `codex sandbox` (no model, no credential). They are skipped, and say so, where codex is not installed; CI
 installs codex on macOS for it. Not covered: Windows, where the limit is not applied.

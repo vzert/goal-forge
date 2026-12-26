@@ -167,16 +167,20 @@ strictest wins. A config file that does not parse, or that sets `scope` outside 
 ### `guarded`
 
 - **Closed**: `~/.ssh`, `~/.aws`, `~/.secrets`, `~/.gnupg` and the like; the login files of Claude Code, codex, `gh`,
-  `gcloud`, npm and others; `.env` files (not `.env.example`) in the repository, its neighbours and the
-  directories the payload names; and, only when they hold a credential, shell and settings files, `.mcp.json`,
-  `.pem` and `.key` files. The list is `closed_credentials()` in `hooks/lib/partner_scope.py`. Nothing in the
+  `gcloud`, `wrangler`, `doctl`, npm and others; `.env` and `.dev.vars` files (not `.env.example`) in the repository, its neighbours and the
+  directories the payload names; and, only when they hold a credential, shell and settings files, what is under
+  `~/.config`, `.mcp.json`, `.pem` and `.key` files. At most 200 paths, the ones above first: each one slows the
+  partner's commands. The list is `closed_credentials()` in `hooks/lib/partner_scope.py`. Nothing in the
   review copy is closed: what git tracks is the work.
-- **The environment** loses the variables named or shaped like a credential, and keeps the rest.
+- **The commands the partner runs** do not get the environment variables named or shaped like a credential, and
+  get the rest. The codex process keeps them all: one may be the key of your model provider.
+- **Your `~/.codex/config.toml` applies**, except its sandbox settings (`writable_roots`, `network_access`): the
+  profile decides those. To use yours, put a sandbox option in `external_cmd`; then no file is closed.
 - **It never stops a round.** What looks like a credential in the change or the payload is a notice with the file
   and the line, never the value. If the limit cannot be applied (another CLI, a sandbox option in `external_cmd`,
   Windows, a codex that ignores the profile, a host where its sandbox cannot start), the partner runs as before
   and the hook says so.
-- `adversary.read_paths` (a list of absolute paths) opens again something this closes.
+- `adversary.read_paths` (a list of absolute paths) opens again something this closes. An entry that cannot be used is ignored, with a notice.
 - **What it does not close**: a credential pasted in a transcript or a document. The partner is told to name the
   place and never the value.
 

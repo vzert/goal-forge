@@ -983,10 +983,7 @@ if [ "$CONFINE" = 1 ] && [ "$STRICT" = 0 ]; then
     echo "external-adversary: NOTE -- the change or the payload holds what looks like a credential. The round goes on; if it is real, take it out and replace it:" >&2
     printf '%s\n' "$_ADV_HITS" | sed 's/^/  /' >&2
   fi
-  while IFS= read -r -d '' _x; do ENV_CMD[${#ENV_CMD[@]}]="-u"; ENV_CMD[${#ENV_CMD[@]}]="$_x"; done < <("$PY" "$SCOPE_PY" unset-env "$SCOPE" 2>/dev/null)
-  [ "${#ENV_CMD[@]}" -gt 0 ] && ENV_CMD=(env "${ENV_CMD[@]}")
-  _ADV_BASE="$ADV_TMP"
-  ADV_CANARY=$(mktemp "${_ADV_BASE:-/nonexistent}/closed.XXXXXX" 2>/dev/null || true)
+  ADV_CANARY=$(mktemp "${ADV_TMP:-/nonexistent}/closed.XXXXXX" 2>/dev/null || true)
   if [ -z "$ADV_CANARY" ]; then
     _adv_unguard "there is no private scratch directory"
   else
@@ -1025,7 +1022,7 @@ if [ "$STRICT" = 1 ]; then
     [ -n "$_ADV_HITS" ] || _adv_not_run "the scan for private data could not finish (exit $_ADV_RC; its error is above). It found nothing: this is a failure of the check, not a hit."
     _adv_not_run "the scan found what looks like private data in what the partner would read, and nothing was sent. Take it out of the file or the payload (a credential in git also has to be replaced). If it is a fixture, the human adds its sha256: mark to adversary.scan_allow." "$_ADV_HITS"
   fi
-  while IFS= read -r -d '' _x; do ENV_CMD[${#ENV_CMD[@]}]="-u"; ENV_CMD[${#ENV_CMD[@]}]="$_x"; done < <("$PY" "$SCOPE_PY" unset-env "$SCOPE")
+  while IFS= read -r -d '' _x; do ENV_CMD[${#ENV_CMD[@]}]="-u"; ENV_CMD[${#ENV_CMD[@]}]="$_x"; done < <("$PY" "$SCOPE_PY" unset-env)
   [ "${#ENV_CMD[@]}" -gt 0 ] && ENV_CMD=(env "${ENV_CMD[@]}")
   while IFS= read -r -d '' _x; do PARTNER_ARGS[${#PARTNER_ARGS[@]}]="$_x"; done \
     < <("$PY" "$SCOPE_PY" args-both "$RUN_FROM" "$REPO_ROOT" "$EXT_CMD" "$REVIEW_ROOT" "$GIT_COMMON_DIR" "$ADV_TMP")

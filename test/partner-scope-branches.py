@@ -422,6 +422,32 @@ def table(c):
     return dict(re.findall(r'"([^"]+)"="(\w+)"', line))
 
 
+def excluded(c):
+    line = next((x for x in c.log("args").split("\n") if x.startswith("shell_environment_policy.exclude=")), "=[]")
+    return json.loads(line.split("=", 1)[1])
+
+
+def logins(c):
+    for p in (".config/.wrangler/config/default.toml", ".config/doctl/config.yaml", ".gemini/oauth_creds.json"):
+        c.put(os.path.join(c.home, p), "x")
+    c.put(os.path.join(c.home, ".config/newtool/hosts.yml"), "oauth_token: %s\n" % HEX)
+    c.put(os.path.join(c.home, ".config/editor/settings.json"), "{}")
+    c.put(os.path.join(c.tmp, "neighbour", ".dev.vars"), "x")
+
+
+def odd_files(c):
+    """A link to a device and a named pipe: the first closed /dev/null, the second hung the hook."""
+    os.makedirs(os.path.join(c.tmp, "neighbour"))
+    os.symlink("/dev/null", os.path.join(c.tmp, "neighbour", ".env"))
+    os.mkfifo(os.path.join(c.tmp, "neighbour", "prod.env"))
+
+
+def many(c):
+    for i in range(260):
+        c.put(os.path.join(c.tmp, "neighbour", "d%d" % i, ".env"), "x")
+    plant(c)
+
+
 def plant(c):
     for p in (".ssh/id_x", ".codex/auth.json", ".claude/.credentials.json"):
         c.put(os.path.join(c.home, p), "x")
@@ -450,8 +476,8 @@ GUARDED = [
         ("TRANSCRIPT", lambda c: any("/.claude/projects" in k and v == "none" for k, v in table(c).items()))),
      "ran+rootread+ssh+codexauth+claudelogin+env+neighbour+shellwithkey-SHELLPLAIN-SAMPLE-CERT-COPY-TRANSCRIPT"),
     ("71-guarded-environment", guarded(lambda c: c.env.update(SUITE_FLAG="1"),
-        ("TOKEN", lambda c: "SUITE_API_TOKEN" in c.log("env").split()), ("flag", lambda c: "SUITE_FLAG" in c.log("env").split())),
-     "ran-TOKEN+flag"),
+        ("codexkeepsit", lambda c: "SUITE_API_TOKEN" in c.log("env").split()), ("hidden", lambda c: "SUITE_API_TOKEN" in excluded(c)),
+        ("FLAG", lambda c: "SUITE_FLAG" in excluded(c))), "ran+codexkeepsit+hidden-FLAG"),
     ("72-guarded-keeps-the-user-config", guarded(None, ("IGNORED", lambda c: "--ignore-user-config" in c.log("args")),
         ("norules", lambda c: "--ignore-rules" in c.log("args")), ("nonet", lambda c: "network={enabled=false}" in c.log("args")),
         ("BLINDTEXT", lambda c: "WHAT YOU CAN READ" in c.log("stdin")), ("told", lambda c: "CREDENTIAL FILES ARE CLOSED" in c.log("stdin"))),
@@ -474,6 +500,19 @@ GUARDED = [
         ("SSH", lambda c: closed(c, c.home + "/.ssh")), ("env", lambda c: closed(c, c.repo + "/.env"))), "ran-SSH+env"),
     ("80-guarded-model-provider", guarded(lambda c: c.put(os.path.join(c.home, ".codex", "config.toml"), 'model_provider = "corp"\n'),
         ("profile", lambda c: table(c).get(":root") == "read")), "ran+profile"),
+    ("82-guarded-tool-logins", guarded(logins, ("wrangler", lambda c: closed(c, c.home + "/.config/.wrangler")),
+        ("doctl", lambda c: closed(c, c.home + "/.config/doctl")), ("gemini", lambda c: closed(c, c.home + "/.gemini/oauth_creds.json")),
+        ("unknowntool", lambda c: closed(c, c.home + "/.config/newtool/hosts.yml")), ("devvars", lambda c: closed(c, c.tmp + "/neighbour/.dev.vars")),
+        ("PLAIN", lambda c: closed(c, c.home + "/.config/editor/settings.json"))), "ran+wrangler+doctl+gemini+unknowntool+devvars-PLAIN"),
+    ("83-guarded-bad-read-paths-ignored", guarded(lambda c: c.config(read_paths=["~", "rel/x"]), ("said", lambda c: "ignored" in c.err),
+        ("profile", lambda c: table(c).get(":root") == "read")), "ran+said+profile"),
+    ("84-guarded-device-and-pipe", guarded(odd_files, ("DEV", lambda c: "/dev/null" in table(c)),
+        ("profile", lambda c: table(c).get(":root") == "read")), "ran-DEV+profile"),
+    ("85-guarded-many-env-files", guarded(many, ("capped", lambda c: sum(v == "none" for v in table(c).values()) <= 201),
+        ("ssh", lambda c: closed(c, c.home + "/.ssh")), ("own", lambda c: closed(c, c.repo + "/.env")), ("said", lambda c: "left open" in c.err)),
+     "ran+capped+ssh+own+said"),
+    ("86-guarded-moved-codex-home", guarded(lambda c: (c.env.update(CODEX_HOME=c.tmp + "/ch"), c.put(c.tmp + "/ch/auth.json", "x")),
+        ("closed", lambda c: closed(c, c.tmp + "/ch/auth.json"))), "ran+closed"),
     ("81-guarded-set-with-own-flag", guarded(lambda c: (c.config(scope="guarded"), c.env.update(GOAL_ADVERSARY_CMD="codex exec -s read-only")),
         ("said", lambda c: "NOT limited" in c.err)), "ran+said"),
 ]
@@ -620,7 +659,7 @@ MUTATIONS = [
     ("the live check is ignored", SH, "*LEAK-*) _adv_not_run", "*LEAK-NEVER*) _adv_not_run", ("04",)),
     ("a sandbox that cannot start is accepted", SH, "    *) _adv_not_run \"codex could not", "    *) : \"codex could not", ("05",)),
     ("the scan is ignored", SH, 'if [ "$_ADV_RC" -ne 0 ]; then', 'if false; then', ("06", "12")),
-    ("the environment is passed whole", LIB, "_emit(unset_env(a[0]))", "_emit([])", ("02", "71")),
+    ("the environment is passed whole", LIB, "_emit(unset_env())", "_emit([])", ("02",)),
     ("other sessions' run state is copied", SH, '      if [ "$STRICT" = 1 ]; then\n        [ -L', '      if false; then\n        [ -L', ("03",)),
     ("links are followed", SH, "cp -pP", "cp -p", ("33",)),
     ("an un-isolated round is allowed", SH, '[ "$ISOLATED" = 1 ] || _adv_not_run', '[ "$ISOLATED" = 1 ] || :', ("55",)),
@@ -635,8 +674,8 @@ MUTATIONS = [
     ("guarded stops on a note", SH, 'if [ -n "$_ADV_HITS" ]; then\n    echo', 'if [ -n "$_ADV_HITS" ]; then\n    exit 3; echo', ("73",)),
     ("guarded trusts a codex that ignores it", SH, "*LEAK-*) _adv_unguard", "*LEAK-NEVER*) _adv_unguard", ("76",)),
     ("guarded leaves .env readable", LIB, "if ENV_FILE.match(f) and", "if False and", ("70",)),
-    ("guarded closes by name what holds no key", LIB, "MAYBE_FILE.match(f) and _holds_credential(p)", "MAYBE_FILE.match(f)", ("70",)),
-    ("guarded passes tokens", LIB, "(SECRET_NAME.search(k) or", "(False or", ("71",)),
+    ("guarded closes by name what holds no key", LIB, "if must_hold and not", "if False and not", ("70",)),
+    ("guarded passes tokens", LIB, "if SECRET_NAME.search(k) or", "if False or", ("71",)),
     ("the default is a wall", LIB, 'if found else ("guarded", False)', 'if found else ("repo", False)', ("70", "73")),
     ("the user's codex config is loaded", LIB, 'only = ["--ignore-user-config", ', "only = [", ("01",)),
     ("codex's allow rules apply", LIB, ', "--ignore-rules"]', "]", ("01",)),

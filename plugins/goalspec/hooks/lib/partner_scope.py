@@ -37,6 +37,7 @@ import math
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -98,15 +99,26 @@ def resolve_scope(run_from, repo):
     found = [_adversary(p)["scope"] for p in _project_configs(run_from, repo) if "scope" in _adversary(p)]
     if not found:
         found = [g["scope"]] if "scope" in g else []
-    home = os.path.realpath(os.path.expanduser("~"))
-    for p in _list(run_from, repo, "read_paths"):
-        real = os.path.realpath(os.path.expanduser(p))
-        if not os.path.isabs(os.path.expanduser(p)) or (home + "/").startswith(real.rstrip("/") + "/"):
-            raise ValueError("adversary.read_paths has %s; name an absolute path that does not hold your home directory" % json.dumps(p))
     for s in found:
         if s not in SCOPES:
             raise ValueError("adversary.scope is %s; it must be \"guarded\", \"open\", \"repo\" or \"files\"" % json.dumps(s))
-    return (max(found, key=SCOPES.index), True) if found else ("guarded", False)
+    scope, was_set = (max(found, key=SCOPES.index), True) if found else ("guarded", False)
+    bad = read_paths(run_from, repo)[1]
+    if bad and scope in STRICT:
+        raise ValueError("adversary.read_paths has %s; name an absolute path that does not hold your home directory" % bad[0])
+    return scope, was_set
+
+
+def read_paths(run_from, repo):
+    """-> (usable paths, entries that cannot be used). guarded goes on without the second."""
+    home, good, bad = os.path.realpath(os.path.expanduser("~")), [], []
+    for p in _list(run_from, repo, "read_paths"):
+        full = os.path.expanduser(p)
+        if not os.path.isabs(full) or (home + "/").startswith(os.path.realpath(full).rstrip("/") + "/"):
+            bad.append(json.dumps(p))
+        else:
+            good.append(full)
+    return good, bad
 
 
 def _list(run_from, repo, key):
@@ -219,11 +231,16 @@ ENV_CODEX = {"CODEX_HOME", "OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL",
 SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|(ACCESS|PRIVATE|ENCRYPTION|SIGNING|AUTH)_?KEY|_KEY$|^SSH_AUTH_SOCK$", re.I)
 
 
-def unset_env(scope):
-    if scope not in STRICT:
-        # What a suite may need stays; what is named or shaped like a credential goes.
-        return sorted(k for k, v in os.environ.items() if k not in ENV_CODEX and (SECRET_NAME.search(k) or find(v.encode("utf-8", "replace"), False)))
+def unset_env():
+    """repo and files: what the codex process itself does not get."""
     return sorted(k for k in os.environ if k not in ENV_KEEP | ENV_CODEX and not k.startswith("LC_") and k != "_")
+
+
+def hidden_env():
+    """guarded: what the commands codex runs do not get. The codex process keeps it: the key of the
+    user's model provider is one of these, and without it the round is lost (review of 0.75.0)."""
+    named = {k for k, v in os.environ.items() if SECRET_NAME.search(k) or find(v.encode("utf-8", "replace"), False)}
+    return sorted(named | {"OPENAI_API_KEY", "CODEX_API_KEY"})
 
 
 # What programs need from /etc; every other entry (hosts, cron, the web server) is closed one by one.
@@ -280,18 +297,23 @@ def codex_args(cmd, codex, review, common, scratch, extra):
 
 # Credential files and directories under HOME that no review needs.
 HOME_SECRETS = (".ssh", ".secrets", ".gnupg", ".aws", ".azure", ".kube", ".config/gh", ".config/gcloud", ".config/op", ".docker/config.json",
-                ".netrc", ".git-credentials", ".npmrc", ".pypirc", ".pgpass", ".vault-token", ".codex/auth.json",
-                ".claude/.credentials.json", ".local/share/keyrings", "Library/Keychains")
+                ".netrc", ".git-credentials", ".npmrc", ".pypirc", ".pgpass", ".vault-token",
+                ".config/.wrangler", ".wrangler", ".config/doctl", ".gemini/oauth_creds.json", ".local/share/keyrings", "Library/Keychains",
+                "Library/Preferences/.wrangler")
 # Settings files that are ordinary reading unless they hold a credential: closed only then.
 HOME_MAYBE = (".claude.json", ".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml", ".bashrc", ".bash_profile",
               ".profile", ".zshrc", ".zshenv", ".zprofile", ".envrc", ".bash_history", ".zsh_history", ".python_history")
 # Closed by name; the second group only when it holds a credential: a public certificate, a sample or a
 # config with no key is part of the work.
-ENV_FILE = re.compile(r"^(\.env(\..+)?|id_(rsa|dsa|ecdsa|ed25519)|.+\.(p12|pfx))$")
+ENV_FILE = re.compile(r"^(\.env(\..+)?|\.dev\.vars(\..+)?|id_(rsa|dsa|ecdsa|ed25519)|.+\.(p12|pfx))$")
 MAYBE_FILE = re.compile(r"^(.+\.(env|pem|key)|\.mcp\.json|credentials\.json|service[-_]?account.*\.json)$")
 ENV_SAMPLE = re.compile(r"example|sample|template|\.dist$|\.pub$", re.I)
 SKIP_DIRS = {"node_modules", ".git", "__pycache__", ".venv", "venv", ".cache", ".nvm", ".npm", "Library", ".Trash", "site-packages"}
+CONFIG_FILE = re.compile(r"\.(json|ya?ml|toml|ini|conf|cfg)$|^(config|credentials|token|hosts)$")
 WALK_SECONDS = 4
+# Each closed path slows every command the partner runs: 0.3 s with 1, 1.25 s with 301, 10.8 s with 1,001
+# (codex 0.155.1, Linux). The first ones are the ones that matter most.
+MAX_CLOSED = 200
 
 
 def _holds_credential(path):
@@ -305,40 +327,62 @@ def _holds_credential(path):
 
 
 def closed_credentials(repo, payload, allowed):
-    """-> (paths the partner does not get, was the walk cut short). Walks the repository, its
-    neighbours and the directories the payload names: that is where a reviewer goes. Nothing in the
-    review copy is closed: what git tracks is the work, and its suites may need it."""
+    """-> (paths the partner does not get, a note when the list is not whole). Walks the repository,
+    the directories the payload names and the repository's neighbours: that is where a reviewer goes.
+    Nothing in the review copy is closed: what git tracks is the work, and its suites may need it."""
     home = os.path.expanduser("~")
-    out = {os.path.join(home, p) for p in HOME_SECRETS if os.path.exists(os.path.join(home, p))}
-    out |= {p for p in (os.path.join(home, m) for m in HOME_MAYBE) if os.path.isfile(p) and _holds_credential(p)}
-    roots = [(repo, 8)] if repo else []
+    end, out, note = time.time() + WALK_SECONDS, [], ""
+    keep = [os.path.realpath(a) for a in allowed]
+
+    def close(p, must_hold=False):
+        real = os.path.realpath(p)  # a link cannot be mounted over; its target can
+        try:
+            mode = os.stat(real).st_mode
+        except OSError:
+            return
+        # Only files and directories: a link to /dev/null closed the device, and a named pipe hung the read.
+        if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)) or any(real == k or real.startswith(k + os.sep) for k in keep + out):
+            return
+        if must_hold and not (stat.S_ISREG(mode) and _holds_credential(real)):
+            return
+        out.append(real)
+
+    for p in HOME_SECRETS:
+        close(os.path.join(home, p))
+    close(os.path.join(_codex_home(), "auth.json"))
+    close(os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(home, ".claude"), ".credentials.json"))
+    for p in HOME_MAYBE:
+        close(os.path.join(home, p), True)
+    roots = [(os.path.join(home, ".config"), 3, True)]  # login files of tools this list does not name
+    roots += [(repo, 8, False)] if repo else []
     for m in re.finditer(r"(?<![\w.~/-])(~?/[\w@%+=:,./-]+)", payload):
         p = os.path.expanduser(m.group(1).rstrip(".,:"))
         p = p if os.path.isdir(p) else os.path.dirname(p)
         if p.count(os.sep) >= 2 and os.path.isdir(p):
-            roots.append((p, 4))
+            roots.append((p, 4, False))
     if repo:
-        roots.append((os.path.dirname(repo), 6))
-    end, seen, cut = time.time() + WALK_SECONDS, set(), False
-    for root, depth in roots:
+        roots.append((os.path.dirname(repo), 6, False))
+    been = set()
+    for root, depth, config in roots:
         base = root.rstrip(os.sep).count(os.sep)
         for d, subs, files in os.walk(root):
             if time.time() > end:
-                cut = True
+                note = "the search was cut at %d s" % WALK_SECONDS
                 break
             level = d.count(os.sep) - base
-            if (d, level) in seen:
+            if (d, level) in been:
                 subs[:] = []
                 continue
-            seen.add((d, level))
-            subs[:] = [] if level >= depth else [x for x in subs if x not in SKIP_DIRS]
+            been.add((d, level))
+            subs[:] = [] if level >= depth else sorted(x for x in subs if x not in SKIP_DIRS)
             for f in files:
-                p = os.path.join(d, f)
-                if ENV_FILE.match(f) and not ENV_SAMPLE.search(f) or MAYBE_FILE.match(f) and _holds_credential(p):
-                    out.add(p)
-    keep = [os.path.realpath(os.path.expanduser(a)) for a in allowed]
-    real = {os.path.realpath(p) for p in out if os.path.exists(p)}  # a link cannot be mounted over; its target can
-    return sorted(p for p in real if not any(p == k or p.startswith(k + os.sep) for k in keep)), cut
+                if ENV_FILE.match(f) and not ENV_SAMPLE.search(f):
+                    close(os.path.join(d, f))
+                elif MAYBE_FILE.match(f) or config and CONFIG_FILE.search(f):
+                    close(os.path.join(d, f), True)
+    if len(out) > MAX_CLOSED:
+        note = "%d more were found and are left open" % (len(out) - MAX_CLOSED)
+    return out[:MAX_CLOSED], note
 
 
 def guarded_args(repo, review, scratch, canary, payload, allowed):
@@ -352,8 +396,7 @@ def guarded_args(repo, review, scratch, canary, payload, allowed):
     for p in closed + [os.path.realpath(canary)]:
         fs[p] = "none"
     table = "{" + ",".join("%s=%s" % (json.dumps(k), json.dumps(v)) for k, v in fs.items()) + "}"
-    # The codex process keeps its own key; the commands it runs do not get it.
-    hide = json.dumps(["OPENAI_API_KEY", "CODEX_API_KEY"], separators=(",", ":"))
+    hide = json.dumps(hidden_env(), separators=(",", ":"))
     return ["-c", "default_permissions=" + json.dumps(PROFILE), "-c", "permissions.%s.filesystem=%s" % (PROFILE, table),
             "-c", "permissions.%s.network={enabled=false}" % PROFILE, "-c", "shell_environment_policy.exclude=" + hide], len(closed), cut
 
@@ -608,11 +651,15 @@ def main(argv):
         both, only = codex_args(a[2], a[2].split()[0], a[3], a[4], a[5], _list(a[0], a[1], "read_paths"))
         _emit(both if op == "args-both" else only)
     elif op == "unset-env":
-        _emit(unset_env(a[0]))  # <scope>
+        _emit(unset_env())
     elif op == "guarded-args":  # <run_from> <repo> <review> <scratch> <canary>, payload on stdin
-        args, n, cut = guarded_args(a[1], a[2], a[3], a[4], sys.stdin.read(), _list(a[0], a[1], "read_paths"))
+        good, bad = read_paths(a[0], a[1])
+        args, n, cut = guarded_args(a[1], a[2], a[3], a[4], sys.stdin.read(), good)
         sys.stderr.write("external-adversary: the partner reads everything you can except %d credential file(s) or folder(s)%s.\n"
-                         % (n, "; the search for .env files was cut at %d s, so some may stay readable" % WALK_SECONDS if cut else ""))
+                         % (n, "; " + cut + ", so some may stay readable" if cut else ""))
+        if bad:
+            sys.stderr.write("external-adversary: adversary.read_paths %s ignored: name an absolute path that does not hold your "
+                             "home directory.\n" % ", ".join(bad))
         _emit(args)
     elif op == "package":  # <repo> <dest>, payload on stdin
         try:
