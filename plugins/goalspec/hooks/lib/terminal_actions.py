@@ -328,7 +328,7 @@ _GIT_FLAGS = ("--no-pager", "--paginate", "-p", "-P", "--bare", "--no-replace-ob
 # `git --exec-path push` never pushes. `--exec-path=<dir>` is accepted through the `=` rule below.)
 _SHELL_SEPARATORS = ("&&", "||", ";", "|", "&")
 # A redirection keeps its descriptor: `2>&1` read as `2` and `>` made `git push origin 2>&1` a push to a
-# branch named 2, so it passed from main (until 0.72.2).
+# branch named 2, so it passed from main (until 0.74.1).
 _SEPARATOR_RE = re.compile(r"(?<!\\)(&&|\|\||(?:(?<!\S)\d+)?(?:>\||[<>])|[;|&])")
 _REDIRECT_RE = re.compile(r"\d*(?:>\||[<>])$")
 _END_OF_LINE = "\0"  # what git_calls puts for a newline: no shell word can hold it
@@ -535,7 +535,7 @@ def is_terminal(command, cwd, seen=None):
         if lost and current_branch(cwd) in protected_branches(cwd):
             return True, kind, True
         # A force flag is read in the args of its own push (push_targets, below). It is searched in the
-        # whole command, as it always was until 0.72.2, when a push is lost or its end is not sure: only
+        # whole command, as it always was until 0.74.1, when a push is lost or its end is not sure: only
         # with every end known is the `-f` of `gh api -f title=x` somebody else's (p-903411c5cc).
         # An unsure end does not bring in cwd's branch: measured, that denied 50 more real commands from
         # main, nearly all of them messages that quote a push.

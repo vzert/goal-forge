@@ -18,8 +18,9 @@
 #
 # The dead-handoff check (principle 4) needs the session log. Whether this partner can reach it is a
 # property of the CLI, NOT of "being external": a file-capable partner on the same host (e.g.
-# "claude -p --model ...", or codex/gemini with fs access) can read it and must; one without file
-# access reports UNVERIFIABLE-BY-THIS-BACKEND. The prompt tells it to CHECK rather than assume.
+# "claude -p --model ...", or gemini with fs access) can read it and must; one without file
+# access reports UNVERIFIABLE-BY-THIS-BACKEND, and since 0.74.0 so does codex by default: its reads are
+# limited to the review copy (WHAT THE PARTNER CAN READ, below). The prompt tells it to CHECK rather than assume.
 # The same token also marks a suite the partner own sandbox could not run (0.46.4): see the
 # A RED YOU RUN paragraph of the prompt and SKILL.md step 6 for what the executor does with it.
 # (0.4.0 drafted the assumption "external cannot read the log" as fact; a Sonnet partner falsified it
@@ -93,15 +94,19 @@ fi
 # overreaching partner is still the content fingerprint below, not the mode. Other CLIs: untouched,
 # external_cmd stays the operator's (references/external-adversary-setup.md, "Your partner keeps its
 # write sandbox").
-case "${BIN##*/}" in
-  codex)
-    case "$EXT_CMD" in
-      *-s\ *|*--sandbox*|*sandbox_*|*--full-auto*|*--dangerously-bypass*|*--yolo*|*\ -p*|*--profile*) ;;
-      *) EXT_CMD="$EXT_CMD -s workspace-write"
-         echo "external-adversary: the codex command set no sandbox mode, so this hook added '-s workspace-write' (the review copy, /tmp and TMPDIR writable; no network). Put -s or --sandbox in external_cmd to choose another. See references/external-adversary-setup.md." >&2 ;;
-    esac
-    ;;
-esac
+# Since 0.74.0 this default applies only to a round whose reads are not limited (WHAT THE PARTNER CAN
+# READ, below); the profile used there gives the same writes and no network.
+_adv_default_sandbox() {
+  case "${BIN##*/}" in
+    codex)
+      case "$EXT_CMD" in
+        *-s\ *|*--sandbox*|*sandbox_*|*--full-auto*|*--dangerously-bypass*|*--yolo*|*\ -p*|*--profile*) ;;
+        *) EXT_CMD="$EXT_CMD -s workspace-write"
+           echo "external-adversary: the codex command set no sandbox mode, so this hook added '-s workspace-write' (the review copy, /tmp and TMPDIR writable; no network). Put -s or --sandbox in external_cmd to choose another. See references/external-adversary-setup.md." >&2 ;;
+      esac
+      ;;
+  esac
+}
 
 # THE PARTNER RUNS ON A TREE THE SUBAGENT HELD (0.66.0, p-d047a850d6). Measured over 15 days in one
 # user's four projects: 414 of 457 codex rounds ran on a tree the goal-adversary subagent had not held
@@ -174,6 +179,53 @@ if [ -f "$REVIEW_PY" ]; then
 fi
 
 PAYLOAD=$(cat)
+
+# WHAT THE PARTNER CAN READ (0.74.0). The partner is another company's service and nothing limited
+# its reads: over 453 codex rounds on one machine, 441 ran a command naming a Claude transcript and 126 one naming another project.
+# hooks/lib/partner_scope.py has the scopes, the profile, the scan and their limits. Here:
+#   * a codex command with no sandbox mode of its own reads only the review copy (scope repo, the
+#     default) or only the files the payload lists (scope files);
+#   * a command this hook cannot limit runs as before, and the hook says so, unless the human set
+#     adversary.scope: then it does not run, because the limit they asked for would be a fiction;
+#   * no copy, a scan hit or a limit that does not hold in a live check mean NOT RUN, never an
+#     unlimited round and never a hold.
+SCOPE_PY="$(dirname "$0")/lib/partner_scope.py"
+[ -f "$SCOPE_PY" ] || SCOPE_PY="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib/partner_scope.py"
+_adv_not_run() {
+  # $1 = one line of why; $2 = more lines, or empty.
+  echo "external-adversary: NOT RUN -- $1" >&2
+  [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/  /' >&2
+  echo "NOT RUN (goalspec external adversary): no round ran, so there is no verdict to quote. $1" >&2
+  exit 3
+}
+CONFINE=0
+SCOPE=open
+if [ -f "$SCOPE_PY" ]; then
+  _ADV_DECIDE=$("$PY" "$SCOPE_PY" decide "$RUN_FROM" "$(git rev-parse --show-toplevel 2>/dev/null || true)" "$EXT_CMD" 2>/dev/null || true)
+else
+  _ADV_DECIDE=""
+fi
+if [ -z "$_ADV_DECIDE" ]; then
+  _adv_not_run "hooks/lib/partner_scope.py did not answer, so this hook cannot limit what the partner reads. Check that python3 runs and that the plugin is whole."
+fi
+SCOPE=${_ADV_DECIDE%%	*}
+_ADV_REST=${_ADV_DECIDE#*	}
+SCOPE_SET=${_ADV_REST%%	*}
+SCOPE_WHY=${_ADV_REST#*	}
+if [ "$SCOPE" = invalid ]; then
+  _adv_not_run "$SCOPE_WHY."
+elif [ "$SCOPE" = open ]; then
+  echo "external-adversary: adversary.scope is \"open\": the partner can read every file this user can, credentials and other projects included." >&2
+  _adv_default_sandbox
+elif [ -z "$SCOPE_WHY" ]; then
+  CONFINE=1
+elif [ "$SCOPE_SET" = set ]; then
+  _adv_not_run "adversary.scope is \"$SCOPE\" and this hook cannot limit what this partner reads: $SCOPE_WHY. Use \`codex exec\` with no sandbox flag in external_cmd, or the human changes adversary.scope."
+else
+  SCOPE=open
+  echo "external-adversary: this partner's reads are NOT limited ($SCOPE_WHY): it can read every file this user can. See references/external-adversary-setup.md, \"What the partner can read\"." >&2
+  _adv_default_sandbox
+fi
 
 # EDITING THE PROMPT BELOW: keep single quotes/apostrophes BALANCED inside this heredoc. It sits in a
 # command substitution, and bash 3.2 (the /bin/bash macOS still ships) pairs quotes while scanning for
@@ -596,6 +648,7 @@ ADV_TMP=""
 # chmod first: a partner or a suite may leave a directory without write permission inside it, and
 # rm -rf alone cannot empty that one.
 _adv_cleanup_tmp() {
+  [ -n "${ADV_CANARY:-}" ] && rm -f "$ADV_CANARY" 2>/dev/null
   if [ -n "$ADV_TMP" ] && [ -d "$ADV_TMP" ]; then
     chmod -R u+rwx "$ADV_TMP" 2>/dev/null || true
     rm -rf "$ADV_TMP" 2>/dev/null || true
@@ -609,6 +662,16 @@ _adv_cleanup_tmp() {
 # set: measured on macOS /bin/bash 3.2, and case 60 runs it on whatever bash the suite finds (bash 5
 # on the Ubuntu CI runner). A signal that lands before this line is set leaves nothing to clean.
 trap _adv_cleanup_tmp EXIT
+# A round cut from outside (the time limit of whoever called this) used to end in silence, which reads
+# like "no objection" (0.74.0). bash runs these once the partner is gone; the EXIT trap still cleans.
+# A SIGKILL leaves no chance to speak: that is what the line printed before the partner starts is for.
+_adv_cut() {
+  echo "NOT FINISHED (goalspec external adversary): this round was stopped from outside before it ended, so there is no verdict: not a hold, not a break. Run it again in the background or with a longer time limit." >&2
+  exit "$1"
+}
+trap '_adv_cut 143' TERM
+trap '_adv_cut 130' INT
+trap '_adv_cut 129' HUP
 if [ -w "${TMPDIR:-/nonexistent}" ]; then
   ADV_TMP=$(mktemp -d "${TMPDIR%/}/goalspec-adversary-tmp.XXXXXX" 2>/dev/null || true)
 fi
@@ -774,8 +837,17 @@ _adv_materialize_reviewed_state() {
   _src="$1"; _dst="$2"
   _adv_cp_one() {
     _d="$_dst/$1"
+    # An untracked repository or worktree inside this one, or a submodule: git lists the directory, not
+    # its files. A limited round goes on without it and says so (0.74.0); before, the copy failed and
+    # the round read the live tree.
+    if [ "$CONFINE" = 1 ] && [ -e "$_src/${1%/}/.git" ] && [ ! -L "$_src/$1" ]; then
+      echo "external-adversary: $1 is another repository inside this one; the partner does not see its changes." >&2
+      return 0
+    fi
     if [ -e "$_src/$1" ] || [ -L "$_src/$1" ]; then
-      mkdir -p "$(dirname "$_d")" && cp -p "$_src/$1" "$_d"
+      # -P: a link is copied as a link. Followed, it brought the content of a file outside the
+      # repository, or of an ignored one, into the copy (0.74.0).
+      mkdir -p "$(dirname "$_d")" && rm -f "$_d" && cp -pP "$_src/$1" "$_d"
     else
       rm -f "$_d"
     fi
@@ -797,6 +869,11 @@ _adv_materialize_reviewed_state() {
     mkdir -p "$_dst/.goalspec" || return 1
     for _f in "$_src"/.goalspec/*; do
       [ -f "$_f" ] || continue
+      # Limited reads: another session's run state is not part of this review (0.74.0).
+      if [ "$CONFINE" = 1 ]; then
+        [ -L "$_f" ] && continue
+        _gs_foreign_runstate "${_f##*/}" "${CLAUDE_CODE_SESSION_ID:-}" "$_GS_SESSION_DIR" && continue
+      fi
       cp -p "$_f" "$_dst/.goalspec/" || return 1
     done
   fi
@@ -815,10 +892,21 @@ _adv_cleanup_worktree() {
 # Replaces the scratch-only EXIT trap set above; same signal behavior (see there).
 trap '_adv_cleanup_worktree; _adv_cleanup_tmp' EXIT
 
+GIT_COMMON_DIR=""
+FILES_GIVEN=""
+if [ "$CONFINE" = 1 ] && [ "$SCOPE" = files ]; then
+  [ -n "$REPO_ROOT" ] || _adv_not_run "adversary.scope is \"files\" and this is not a git repository, so there is nothing to take the listed files from."
+  [ -n "$ADV_TMP" ] || _adv_not_run "there is no private directory to build the package in (mktemp failed)."
+  if ! FILES_GIVEN=$(printf '%s' "$PAYLOAD" | "$PY" "$SCOPE_PY" package "$REPO_ROOT" "$ADV_TMP/goalspec-review-files" 2>&1); then
+    _adv_not_run "$(printf '%s' "${FILES_GIVEN:-the package could not be built}" | tail -1)."
+  fi
+  REVIEW_ROOT="$ADV_TMP/goalspec-review-files"
+  ISOLATED=1
+  cd "$REVIEW_ROOT"
+fi
 set +e
-if [ -n "$REPO_ROOT" ] && git -C "$REPO_ROOT" rev-parse HEAD >/dev/null 2>&1; then
+if [ "$ISOLATED" = 0 ] && [ -n "$REPO_ROOT" ] && git -C "$REPO_ROOT" rev-parse HEAD >/dev/null 2>&1; then
   _GCD_REL=$(git -C "$REPO_ROOT" rev-parse --git-common-dir 2>/dev/null)
-  GIT_COMMON_DIR=""
   if [ -n "$_GCD_REL" ]; then
     GIT_COMMON_DIR=$(cd "$REPO_ROOT" && cd "$_GCD_REL" 2>/dev/null && pwd)
   fi
@@ -875,6 +963,59 @@ if [ -n "$REPO_ROOT" ] && git -C "$REPO_ROOT" rev-parse HEAD >/dev/null 2>&1; th
 fi
 set -e
 
+# LIMITED READS (0.74.0): the copy exists, nothing was sent yet. Scan it, build the profile, and check
+# with codex's own sandbox that the limit holds here: an older codex ignores a profile it does not
+# know, and a host without user namespaces cannot apply one. The check runs no model.
+PARTNER_ARGS=()
+ENV_CMD=()
+ADV_CANARY=""
+if [ "$CONFINE" = 1 ]; then
+  [ "$ISOLATED" = 1 ] || _adv_not_run "the partner reads only a private copy of the repository, and that copy could not be made (a line above says why, when git gave a cause; outside a git repository, or before its first commit, there is none). Fix that, or the human sets adversary.scope to \"open\"."
+  [ -n "$ADV_TMP" ] || _adv_not_run "there is no private scratch directory (mktemp failed), so the partner's reads cannot be limited."
+  _ADV_RC=0
+  _ADV_HITS=$(printf '%s' "$PAYLOAD" | "$PY" "$SCOPE_PY" scan "$SCOPE" "$RUN_FROM" "$REPO_ROOT" "$REVIEW_ROOT" "$GIT_COMMON_DIR") || _ADV_RC=$?
+  if [ "$_ADV_RC" -ne 0 ]; then
+    [ -n "$_ADV_HITS" ] || _adv_not_run "the scan for private data could not finish (exit $_ADV_RC; its error is above). It found nothing: this is a failure of the check, not a hit."
+    _adv_not_run "the scan found what looks like private data in what the partner would read, and nothing was sent. Take it out of the file or the payload (a credential in git also has to be replaced). If it is a fixture, the human adds its sha256: mark to adversary.scan_allow." "$_ADV_HITS"
+  fi
+  while IFS= read -r -d '' _x; do ENV_CMD[${#ENV_CMD[@]}]="-u"; ENV_CMD[${#ENV_CMD[@]}]="$_x"; done < <("$PY" "$SCOPE_PY" unset-env)
+  [ "${#ENV_CMD[@]}" -gt 0 ] && ENV_CMD=(env "${ENV_CMD[@]}")
+  while IFS= read -r -d '' _x; do PARTNER_ARGS[${#PARTNER_ARGS[@]}]="$_x"; done \
+    < <("$PY" "$SCOPE_PY" args-both "$RUN_FROM" "$REPO_ROOT" "$EXT_CMD" "$REVIEW_ROOT" "$GIT_COMMON_DIR" "$ADV_TMP")
+  [ "${#PARTNER_ARGS[@]}" -gt 0 ] || _adv_not_run "the read limit could not be built (hooks/lib/partner_scope.py args-both gave nothing)."
+  ADV_CANARY=$(mktemp "${ADV_TMP%/*}/goalspec-adversary-canary.XXXXXX" 2>/dev/null || true)
+  [ -n "$ADV_CANARY" ] || _adv_not_run "could not create the file that checks the read limit."
+  # shellcheck disable=SC2016 # expanded by the bash inside the sandbox
+  _ADV_PROBE='cat "$1" >/dev/null 2>&1 && echo LEAK-TMP; ls "$2"/projects "$2"/settings.json >/dev/null 2>&1 && echo LEAK-HOME; ls "$3" >/dev/null && : > "$4/probe" && echo LIMIT-CHECKED'
+  _ADV_PROBE_OUT=$(${ENV_CMD[@]+"${ENV_CMD[@]}"} "$PY" "$(dirname "$SCOPE_PY")/run_capped.py" 30 "$BIN" sandbox -P goalspec "${PARTNER_ARGS[@]}" \
+    -- bash -c "$_ADV_PROBE" bash "$ADV_CANARY" "${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}" "$REVIEW_ROOT" "$ADV_TMP" </dev/null 2>&1 || true)
+  rm -f "$ADV_CANARY" "$ADV_TMP/probe"
+  case "$_ADV_PROBE_OUT" in
+    *LEAK-*) _adv_not_run "the read limit does not hold with this codex: in a check with no model it read a file outside the copy. Update codex (0.155.1 is the version measured)." "$_ADV_PROBE_OUT" ;;
+    *LIMIT-CHECKED*) ;;
+    *) _adv_not_run "codex could not start its sandbox with the read limit, so the partner did not run. Its output is above." "$(printf '%s\n' "$_ADV_PROBE_OUT" | tail -5)" ;;
+  esac
+  while IFS= read -r -d '' _x; do PARTNER_ARGS[${#PARTNER_ARGS[@]}]="$_x"; done \
+    < <("$PY" "$SCOPE_PY" args-exec "$RUN_FROM" "$REPO_ROOT" "$EXT_CMD" "$REVIEW_ROOT" "$GIT_COMMON_DIR" "$ADV_TMP")
+  if [ "$SCOPE" = files ]; then
+    _ADV_WHAT="only the files the executor listed, plus goalspec-change.diff (their change against the base). The
+repository history and every other file are absent: a file you would need is an angle out of reach, named in
+your answer, not a finding."
+  else
+    _ADV_WHAT="a private copy of the repository under review, its git history and the installed programs."
+  fi
+  PROMPT="$PROMPT
+
+=== WHAT YOU CAN READ (this overrides anything above that says otherwise) ===
+Your current directory holds $_ADV_WHAT
+Everything else on this host is closed to you by the sandbox, on purpose: the session transcript, the home
+directory, other projects, credentials. Do not try to get around it. A path in the payload under
+$REPO_ROOT is the same relative path here. What you cannot reach for this reason is
+UNVERIFIABLE-BY-THIS-BACKEND and never counts as a finding, the dead-handoff check of principle 4
+included: another verifier reads the transcript. A suite that goes red because it needs such a path is
+your environment, not the work."
+fi
+
 # Captured OUTSIDE the `set +e` region above on purpose: this must run before the partner does, and
 # a failure here is a broken instrument, not a finding. `|| true` keeps a git-less host fail-open —
 # REVIEW_ROOT is empty there and the function returns immediately anyway.
@@ -921,6 +1062,7 @@ VERDICT_RE='\[ADVERSARY-VERDICT:[[:space:]]*(break|hold)[[:space:]]+ungrounded=[
 # NB: `set -euo pipefail` is active. A no-match `grep` exits 1, which under pipefail would kill this
 # script on exactly the path that exists to handle a bad partner — so both the run and the match stay
 # inside `set +e` and the match is guarded with `|| true`.
+echo "external-adversary: the partner starts now. If no verdict and no UNVERIFIED line follow, the round was cut: that is not a hold." >&2
 set +e
 # WALL-CLOCK CAP (0.65.7). There was none: over 2026-10-05..19, 12 of 490 rounds started before 22:00Z in four projects (Bash calls that ran this hook) ran
 # 30 minutes or more, up to 53. GOAL_ADVERSARY_TIMEOUT is seconds, default 1800; 0 turns the cap off.
@@ -967,13 +1109,26 @@ if [ "$ADV_CAP" -gt 0 ] && [ -f "$RUN_CAPPED_PY" ] && command -v "$PY" >/dev/nul
     OUT=$(printf '%s' "$PROMPT" | "$PY" "$RUN_CAPPED_PY" "$ADV_CAP" "$ADV_BASH" -c \
       '[ -n "$1" ] && export TMP="$1" TEMP="$1"; shift; exec "$@"' bash "${TMP:-}" $EXT_CMD 2>&1)
   else
-    OUT=$(printf '%s' "$PROMPT" | "$PY" "$RUN_CAPPED_PY" "$ADV_CAP" $EXT_CMD 2>&1)
+    OUT=$(printf '%s' "$PROMPT" | ${ENV_CMD[@]+"${ENV_CMD[@]}"} "$PY" "$RUN_CAPPED_PY" "$ADV_CAP" $EXT_CMD ${PARTNER_ARGS[@]+"${PARTNER_ARGS[@]}"} 2>&1)
   fi
 else
   [ "$ADV_CAP" -gt 0 ] && echo "external-adversary: no python interpreter to enforce GOAL_ADVERSARY_TIMEOUT — the partner runs with no time cap." >&2
-  OUT=$(printf '%s' "$PROMPT" | $EXT_CMD 2>&1)
+  OUT=$(printf '%s' "$PROMPT" | ${ENV_CMD[@]+"${ENV_CMD[@]}"} $EXT_CMD ${PARTNER_ARGS[@]+"${PARTNER_ARGS[@]}"} 2>&1)
 fi
 RC=$?
+# What the partner ran, kept on this machine (0.74.0): before, nobody could say what a round had read.
+if [ "${BIN##*/}" = codex ] && [ -f "$SCOPE_PY" ]; then
+  _ADV_REC=$(printf '%s' "$OUT" | "$PY" "$SCOPE_PY" record "$SCOPE" "$CONFINE" "$REPO_ROOT" "$RC" "$FILES_GIVEN" 2>/dev/null)
+  if [ -z "$_ADV_REC" ]; then
+    echo "external-adversary: could not write the record of what the partner ran." >&2
+  else
+    _ADV_N=${_ADV_REC#*	}
+    case "$_ADV_REC" in
+      *"	no") echo "external-adversary: record of this round: ${_ADV_REC%%	*} (codex kept no log of it, so its commands are unknown)." >&2 ;;
+      *) echo "external-adversary: record of this round: ${_ADV_REC%%	*} (${_ADV_N%%	*} commands)." >&2 ;;
+    esac
+  fi
+fi
 # The structured answer, rendered with code-computed severity and appended LAST, so the verdict
 # parsing below anchors on it as the answer (its [ADVERSARY-MODEL:] line opens it). A missing or
 # unreadable answer leaves the text path as before. A text-path round counts toward the cap only when

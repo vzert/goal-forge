@@ -1010,6 +1010,12 @@ def suite(hook, workdir):
             for sid in ([] if name.startswith("54") else [OWN_SID]) + [OTHER_SID]:
                 open(os.path.join(pd, sid + ".jsonl"), "w").close()
         env["PATH"] = fakebin + os.pathsep + env.get("PATH", "")
+        if name[:2] in ("22", "68"):
+            # 0.74.0: the added `-s workspace-write` belongs to a round whose reads are not limited;
+            # the limited one, the default, is test/partner-scope-branches.py.
+            env["GOAL_CONFIG_PATH"] = os.path.join(workdir, "scope-open.json")
+            with open(env["GOAL_CONFIG_PATH"], "w") as f:
+                f.write('{"adversary": {"scope": "open"}}')
         stubs = {"STUB_TMPDIR": STUB_TMPDIR, "STUB_PWD": STUB_PWD, "STUB_WRAP": STUB_WRAP,
                  "STUB_MUTATE": STUB_MUTATE, "STUB_MUTATE_BREAK": STUB_MUTATE_BREAK,
                  "STUB_CLEAN": STUB_CLEAN, "STUB_MUTATE_RUNSTATE": STUB_MUTATE_RUNSTATE,

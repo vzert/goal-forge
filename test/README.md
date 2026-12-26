@@ -1,6 +1,6 @@
 # test/
 
-**Twenty-two** mechanical suites (one per `*-branches.py` in this directory — keep this count in step when
+**Twenty-three** mechanical suites (one per `*-branches.py` in this directory — keep this count in step when
 you add one), plus `claim-surface-carriers.py` (a rule-carrier check, not a branch suite),
 `manifest-checks.py` (manifest and wiring checks), and one check by hand.
 
@@ -1136,6 +1136,15 @@ catches it: one after another, 47 mutations by 60 cases passed the 30-minute cap
 no-op mutation, which still comes out NOT CAUGHT.
 
 
+## `partner-scope-branches.py` — what the external partner can read (0.74.0)
+
+`python3 test/partner-scope-branches.py` (and `--selftest`). Covers `hooks/lib/partner_scope.py` and its calls
+in `external-adversary.sh`. A fake `codex` logs the arguments, environment, files and prompt it was given, and
+answers the hook's live check as "holds", "ignored" (an older codex) or "broken". Those cases show what the
+hook asks for and when it refuses; case 40 shows that the profile closes the reads, with the real
+`codex sandbox` (no model, no credential). It is skipped, and says so, where codex is not installed; CI
+installs codex on macOS for it. Not covered: Windows, where the limit is not applied.
+
 ## `external-schema-branches.py` — structured answer and round cap of the external partner (0.68.0)
 
 `python3 test/external-schema-branches.py` (and `--selftest`). Covers `hooks/lib/external_review.py`
@@ -1304,7 +1313,7 @@ with 0.72.0's module swapped in, and no other row changes. Controls: a feature p
 a commit whose message says push (199), a memory-only push (200), a `-C` path with an escaped space or
 quoted in part, whose diff is read in that repo (201, 202), and an unclosed quote (203).
 
-New in 0.72.2: where a push ends (cases 205-232). Nine rows change with 0.72.1's module swapped in, and no
+New in 0.74.1: where a push ends (cases 205-232). Nine rows change with 0.72.1's module swapped in, and no
 other. Six pass there and are denied now: a push from `main` that names no branch before `2>&1` or
 `2>/dev/null` (205, 206), a second push the token parse cannot rebuild, from `main` (216), a quoted `-f` or a
 `main` after a redirection (224, 226), and the value of `-o` read as the remote (228). Three are denied there

@@ -1322,7 +1322,7 @@ case("204-quotes-inside-quoted-substitution-push-main-DENY", _worded(
 case("203-unclosed-quote-value-push-main-DENY", _worded(
     "203", 'git -c user.name="Ana push origin main'))
 
-# 0.72.2: where a push ends. With 0.72.1's module 205, 206, 216, 224, 226 and 228 passed and 207-209 were
+# 0.74.1: where a push ends. With 0.72.1's module 205, 206, 216, 224, 226 and 228 passed and 207-209 were
 # denied (p-903411c5cc). The rest are controls.
 case("205-redirected-push-names-no-branch-from-main-DENY", _worded(
     "205", "git push -q origin 2>&1 | tail -3", feature=False))
