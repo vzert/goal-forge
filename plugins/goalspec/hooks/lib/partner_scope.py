@@ -351,7 +351,10 @@ def find(data, people):
         for m in list(IP.finditer(data)) + list(IP6.finditer(data)):
             s = m.group(0).decode()
             try:
-                if ipaddress.ip_address(s).is_global and s not in KNOWN_IP and not s.endswith(".0.0.0"):  # Chrome/120.0.0.0
+                ip = ipaddress.ip_address(s)
+                # No host part: a version (Chrome/120.0.0.0) or the name of a block (2000::/3), not a machine.
+                block = int(ip) % (1 << (24 if ip.version == 4 else 64)) == 0
+                if ip.is_global and s not in KNOWN_IP and not block:
                     out.append(("public IP", m.start(), m.group(0)))
             except ValueError:
                 pass

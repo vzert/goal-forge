@@ -467,7 +467,7 @@ CASES = [
     ("45-ip-ends-a-sentence", lambda c: c.run("server is " + PUBLIC_IP + ".\n"), "notrun"),
     ("46-ip-in-a-url", lambda c: c.run("see http://" + PUBLIC_IP + "/1\n"), "notrun"),
     ("47-ipv6", lambda c: c.run("server is 2606:4700:" + "4700::6810:84e5.\n"), "notrun"),
-    ("48-times-versions-private-ips", lambda c: c.run("2026:12:25 12:34:56 v1.2.3.4 10.0.0.1 1.2.3 std::x 2001:db8::1\n"), "ran"),
+    ("48-times-versions-private-ips", lambda c: c.run("2026:12:25 12:34:56 v1.2.3.4 10.0.0.1 1.2.3 std::x 2001:db8::1 2000::/3 Chrome/120.0.0.0\n"), "ran"),
     ("49-token-in-a-remote", remote_token, "notrun"),
     ("50-config-trailing-comma", bad_config('{"adversary": {"scope": "files",}}'), "notrun"),
     ("51-config-scope-misplaced", bad_config('{"scope": "files"}'), "notrun"),
