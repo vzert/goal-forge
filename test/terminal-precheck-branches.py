@@ -1322,6 +1322,65 @@ case("204-quotes-inside-quoted-substitution-push-main-DENY", _worded(
 case("203-unclosed-quote-value-push-main-DENY", _worded(
     "203", 'git -c user.name="Ana push origin main'))
 
+# 0.74.1: where a push ends. With 0.72.1's module 205, 206, 216, 224, 226 and 228 passed and 207-209 were
+# denied (p-903411c5cc). The rest are controls.
+case("205-redirected-push-names-no-branch-from-main-DENY", _worded(
+    "205", "git push -q origin 2>&1 | tail -3", feature=False))
+case("206-stderr-to-file-names-no-branch-from-main-DENY", _worded(
+    "206", "git push origin 2>/dev/null", feature=False))
+case("207-f-of-another-command-after-feature-push-ALLOW", _worded(
+    "207", "git push origin feature/x && gh api repos/o/r/pulls -f title=x"))
+case("208-f-of-another-command-on-the-next-line-ALLOW", _worded(
+    "208", "git push origin feature/x\ngh api repos/o/r/pulls -f title=x"))
+case("209-main-named-on-the-next-line-ALLOW", _worded(
+    "209", "git push origin feature/x\necho main"))
+case("210-force-after-the-redirection-DENY", _worded(
+    "210", "git push origin feature/x 2>&1 --force"))
+case("211-force-in-the-second-push-DENY", _worded(
+    "211", "git push origin feature/x; git push -f origin feature/x"))
+case("212-force-in-a-push-the-parse-cannot-rebuild-DENY", _worded(
+    "212", "echo $(git push -f origin feature/x)"))
+case("213-feature-push-with-redirection-from-main-ALLOW", _worded(
+    "213", "git push -u origin feature/x 2>&1 | tail -3", feature=False))
+case("214-branch-after-a-line-continuation-DENY", _worded(
+    "214", "git push origin \\\n  main"))
+case("215-force-after-both-streams-redirected-DENY", _worded(
+    "215", "git push origin feature/x &>out.txt -f"))
+case("216-second-push-the-parse-cannot-rebuild-from-main-DENY", _worded(
+    "216", "git push origin feature/x\nbash -c 'cd . && git push'", feature=False))
+case("217-force-after-a-pipe-inside-substitution-DENY", _worded(
+    "217", 'git push origin "$(git branch --show-current | tail -1)" --force'))
+case("218-force-after-an-or-inside-substitution-DENY", _worded(
+    "218", "git push origin $(git branch --show-current || echo x) --force-with-lease"))
+case("219-force-after-a-clobber-redirection-DENY", _worded(
+    "219", "git push origin feature/x >|push.log --force"))
+case("220-force-after-a-separator-inside-quotes-DENY", _worded(
+    "220", 'git push -o "ci.variable=A=1;B=2" --force origin feature/x'))
+case("221-force-after-a-pipe-inside-backticks-DENY", _worded(
+    "221", "git push origin `git branch --show-current | tail -1` -f"))
+case("222-main-after-a-newline-inside-quotes-DENY", _worded(
+    "222", 'git push -o "a\nb" origin main'))
+case("223-force-after-an-escaped-separator-DENY", _worded(
+    "223", "git push -o a=\\;b --force origin feature/x"))
+case("224-quoted-force-after-a-redirection-DENY", _worded(
+    "224", "git push origin feature/x 2>&1 '-f'"))
+case("225-quoted-value-with-a-space-and-another-f-from-main-DENY", _worded(
+    "225", 'git push -o "a b" origin && rm -f out.txt', feature=False))
+case("226-main-after-the-redirection-DENY", _worded(
+    "226", "git push origin 2>&1 main"))
+case("227-push-option-over-two-lines-from-main-DENY", _worded(
+    "227", 'git push 2>&1 -o "a\nb"', feature=False))
+case("228-push-option-value-is-no-remote-from-main-DENY", _worded(
+    "228", "git push -o ci.skip origin", feature=False))
+case("229-substitution-after-a-redirection-from-main-DENY", _worded(
+    "229", "git push >out.txt $(git remote | head -1)", feature=False))
+case("230-push-option-with-a-separator-then-a-line-from-main-DENY", _worded(
+    "230", 'git push -o "a;b"\necho "$(date)"', feature=False))
+case("231-computed-branch-then-a-pr-against-main-ALLOW", _worded(
+    "231", 'git push -u origin "$(git branch --show-current)" 2>&1\ngh pr create --base main --title x'))
+case("232-comment-with-an-apostrophe-then-main-ALLOW", _worded(
+    "232", "git push -u origin feature/x 2>&1 # don't join yet\ngit diff main"))
+
 
 def run_hook_raw(payload):
     out = subprocess.run([BASH, HOOK], input=json.dumps(payload),

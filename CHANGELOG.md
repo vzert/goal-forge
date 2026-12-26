@@ -25,7 +25,7 @@ version bump are never delivered to already-installed users.
 ### Changed
 
 - **The external partner sees the work's evidence again; only credentials are closed.** 0.74.0 limited codex to the
-  review copy by default, and that blinds it. Measured over 454 codex reviews on one machine
+  review copy by default, and that blinds it. Measured over about 450 codex reviews on one machine
   (2026-11-21..12-25): 97% read a Claude transcript, 55% files in `/tmp` and 27% another project; of 1,126 blocking
   findings, 187 cite the transcript, 98 a file in `/tmp` and 79 another project.
   The new default, `adversary.scope` `"guarded"`, reads everything your user can except credential files (`~/.ssh`,
@@ -38,6 +38,28 @@ version bump are never delivered to already-installed users.
   company. There the scan still stops the round.
 
 If you set `adversary.scope` in 0.74.0, nothing changes for you.
+
+## [0.74.1] - 2026-12-26
+
+### Fixed
+
+- **The push precheck did not know where a push ends.**
+  - `git push origin 2>&1` or `git push origin 2>/dev/null` run on `main` passed with no review: the `2` was
+    read as the branch. So did `git push origin 2>&1 main` from any branch: nothing after a redirection was read.
+  - A push of a feature branch was denied when another command on the line or below it had its own `-f`
+    (`gh api -f title=x`, `rm -f`), or named `main` (p-903411c5cc). The flag of another command no longer
+    counts when it is clear where every push ends.
+  - When it is not clear (its arguments hold a parenthesis, a backtick, a backslash or a word whose quotes do not
+    close in it, or the parser cannot rebuild one of the pushes), a force flag anywhere in the command still
+    counts.
+  - `git push -o ci.skip origin` run on `main` passed: the value of `-o` was read as the remote, and the remote
+    as the branch.
+  - A push the parser cannot rebuild, written beside one it can, is now judged by the current branch, so from
+    `main` it is denied.
+  - Over 886 distinct real commands of one machine whose only terminal action is a push: judged as if run on a
+    feature branch, 36 stop being denied and none begins to be; as if run on `main`, 40 and 6, and 5 of those 6
+    only quote a push as text.
+  - Not covered: from `main`, a remote computed with `$(...)` or backticks.
 
 ## [0.74.0] - 2026-12-25
 

@@ -147,7 +147,7 @@ had turned the cap off there.
 ## What the partner can read
 
 The partner is there to break the work, so by default it reads what the work rests on and only credentials are
-closed. Measured over 454 codex reviews on one machine (2026-11-21..12-25): 97% read a Claude transcript, 55%
+closed. Measured over about 450 codex reviews on one machine (2026-11-21..12-25): 97% read a Claude transcript, 55%
 files in `/tmp` and 27% another project. Of 1,126 blocking findings, 187 cite the transcript, 98 a file in
 `/tmp` and 79 another project. 0.74.0 closed all of that by default; 0.75.0 opens it again.
 
