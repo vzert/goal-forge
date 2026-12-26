@@ -16,7 +16,9 @@ version bump are never delivered to already-installed users.
   tells the summary to keep where that file is, and the `SessionStart` hook sends the agent to it afterwards.
   Silent when no goalspec run is open. It works for `/compact` and for automatic compaction, and it never blocks
   one: Claude Code skips a blocked compaction without telling the agent, and near the context limit the request
-  fails. What was not observed yet: an agent going on after a real compaction with this copy.
+  fails. Seen once with a real `/compact` (headless, a small model, told to follow what the hooks say): the agent
+  read the copy and kept the goal-spec, a decision of the user and the round it still owed. Not observed yet: an
+  agent that does so unprompted, or after an automatic compaction.
 
 ## [0.75.0] - 2026-12-26
 
