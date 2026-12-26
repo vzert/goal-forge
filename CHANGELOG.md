@@ -6,6 +6,24 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.75.0] - 2026-12-26
+
+### Changed
+
+- **The external partner sees the work's evidence again; only credentials are closed.** 0.74.0 limited codex to the
+  review copy by default, and that blinds it. Measured over 454 codex reviews on one machine
+  (2026-11-21..12-25): 97% read a Claude transcript, 55% files in `/tmp` and 27% another project; of 1,126 blocking
+  findings, 187 cite the transcript, 98 a file in `/tmp` and 79 another project.
+  The new default, `adversary.scope` `"guarded"`, reads everything your user can except credential files (`~/.ssh`,
+  `.env`, the login files of command-line tools) and the environment variables that carry credentials.
+- **The default never refuses a round over what it reads.** What looks like a credential in the change is a notice,
+  and public IPs and emails are not looked for. When the limit cannot be applied, the partner runs and the hook
+  says so. The user's codex config is loaded again.
+- `"repo"` (the default of 0.74.0) and `"files"` stay for a repository whose content must not reach the partner's
+  company. There the scan still stops the round.
+
+If you set `adversary.scope` in 0.74.0, nothing changes for you.
+
 ## [0.74.0] - 2026-12-25
 
 ### Security

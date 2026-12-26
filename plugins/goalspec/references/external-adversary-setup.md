@@ -107,8 +107,8 @@ had turned the cap off there.
    - **OpenAI Codex CLI** — `external_cmd: "codex exec"` (reads stdin; verify your install actually
      runs — `printf 'say OK' | codex exec`. The npm wrapper can be on PATH while its vendored binary
      is missing, which `command -v` cannot detect.) **Since 0.65.7 a codex command that sets no
-     sandbox mode gets `-s workspace-write` from the hook** — since 0.74.0 only when its reads are not
-     limited; the read limit ("What the partner can read" below) gives the same writes (the review copy, `/tmp` and `TMPDIR`
+     sandbox mode gets `-s workspace-write` from the hook** — since 0.74.0 only when no
+     profile of the hook applies ("What the partner can read" below); the profile gives the same writes (the review copy, `/tmp` and `TMPDIR`
      writable; no network), and the hook says so on stderr. Before, codex's own trust level for the
      cwd decided it, and a project codex did not trust ran read-only: measured 2026-10-05..19, every
      round of that kind that showed its sandbox said `read-only` in the two untrusted projects of one
@@ -144,57 +144,73 @@ had turned the cap off there.
    the adversary prompt to that command on stdin and expects the standard
    `[ADVERSARY-VERDICT: ...]` block back.
 
-## What the partner can read (0.74.0)
+## What the partner can read
 
-The partner sends what it reads to another company. Until 0.73 nothing limited that: a codex sandbox mode
-limits writes and network, not reads. Measured on one machine over 453 codex reviews
-(2026-11-21..12-25): 441 ran a command naming a Claude transcript and 126 one naming another project.
+The partner is there to break the work, so by default it reads what the work rests on and only credentials are
+closed. Measured over 454 codex reviews on one machine (2026-11-21..12-25): 97% read a Claude transcript, 55%
+files in `/tmp` and 27% another project. Of 1,126 blocking findings, 187 cite the transcript, 98 a file in
+`/tmp` and 79 another project. 0.74.0 closed all of that by default; 0.75.0 opens it again.
 
 `adversary.scope` in `goal.config.json` decides it. It is the human's to set.
 
 | Value | What the partner reads |
 |---|---|
-| `"repo"` (default) | The private review copy, this repository's `.git` (its history included), the installed programs, the parts of `/etc` they need and its scratch directory. |
-| `"files"` | Only the files the payload lists, one `review-file: <path in the repository>` line each (the goal-spec's file too), plus `goalspec-change.diff`, their change against the base. For a repository that holds client data. No list, a missing file, a git-ignored one or one outside the repository → no round. |
-| `"open"` | Everything your user can read, as before. |
+| `"guarded"` (default) | Everything your user can, except credential files. |
+| `"open"` | Everything your user can. |
+| `"repo"` | The private review copy, this repository's `.git` (its history included), the installed programs, the parts of `/etc` they need and its scratch directory. |
+| `"files"` | Only the files the payload lists, one `review-file: <path in the repository>` line each (the goal-spec's file too), plus `goalspec-change.diff`, their change against the base. No list, a missing file, a git-ignored one or one outside the repository → no round. |
 
 A project's value wins over the global one. When several project files apply (where the hook was run, the
 repository reviewed, its main checkout when that is a linked worktree, the repository it is a submodule of), the
 strictest wins. A config file that does not parse, or that sets `scope` outside `adversary`, means no round.
 
-With `repo` and `files`:
+### `guarded`
 
-- **The sandbox closes the reads**, not a sentence in the prompt: codex gets a permission profile with those
-  paths and no network. Before each round the hook checks it with `codex sandbox`, which runs no model; if
-  a file outside the copy can be read, the round does not run.
-- **The environment is cleaned**: the partner gets `PATH`, `HOME`, the locale and the scratch paths, not your
-  tokens. `~/.codex/config.toml` is not loaded (its MCP servers and hooks run outside the sandbox) except
-  `model` and `model_reasoning_effort`; connectors, plugins and the browser are off.
-- **A scan runs before anything is sent.** It looks for credentials in the whole copy and the payload. It
-  looks for public IP addresses and emails (not `noreply@`, `git@`, example domains or the name of an address block, such as `2000::/3`) in the payload and in what the change adds, and with `files` in
-  every file. A hit stops the round and names the file, the line and a `sha256:` mark, never the value. For
-  a fixture, the human adds that mark to `adversary.scan_allow` (a list). It accepts one exact value, never a
-  file or a folder: a real credential added there later still stops the round.
+- **Closed**: `~/.ssh`, `~/.aws`, `~/.secrets`, `~/.gnupg` and the like; the login files of Claude Code, codex, `gh`,
+  `gcloud`, npm and others; `.env` files (not `.env.example`) in the repository, its neighbours and the
+  directories the payload names; and, only when they hold a credential, shell and settings files, `.mcp.json`,
+  `.pem` and `.key` files. The list is `closed_credentials()` in `hooks/lib/partner_scope.py`. Nothing in the
+  review copy is closed: what git tracks is the work.
+- **The environment** loses the variables named or shaped like a credential, and keeps the rest.
+- **It never stops a round.** What looks like a credential in the change or the payload is a notice with the file
+  and the line, never the value. If the limit cannot be applied (another CLI, a sandbox option in `external_cmd`,
+  Windows, a codex that ignores the profile, a host where its sandbox cannot start), the partner runs as before
+  and the hook says so.
+- `adversary.read_paths` (a list of absolute paths) opens again something this closes.
+- **What it does not close**: a credential pasted in a transcript or a document. The partner is told to name the
+  place and never the value.
+
+### `repo` and `files`
+
+For a repository whose content must not reach the partner's company. They cost findings: see the figures above.
+
+- **The sandbox closes the reads.** Before each round the hook checks it with `codex sandbox`, which runs no model;
+  if a file outside the copy can be read, the round does not run.
+- **The environment is cleaned**: the partner gets `PATH`, `HOME`, the locale and the scratch paths.
+  `~/.codex/config.toml` is not loaded except `model` and `model_reasoning_effort`; connectors, plugins and the
+  browser are off.
+- **A scan stops the round before anything is sent.** It looks for credentials in the whole copy and the payload,
+  and for public IP addresses and emails (not `noreply@`, `git@`, example domains or the name of an address
+  block, such as `2000::/3`) in the payload and in what the change adds, or in every file with `files`. For a
+  fixture, the human adds its `sha256:` mark to `adversary.scan_allow` (a list). It accepts one exact value,
+  never a file or a folder.
 - **The session transcript is out of reach**, so the partner reports the dead-handoff check as
-  `UNVERIFIABLE-BY-THIS-BACKEND`. The goal-adversary subagent still does that check on every run.
-- A toolchain outside the system directories that the partner cannot find goes in `adversary.read_paths` (a list of absolute
-  paths). The partner reads whatever you put there; `/` and your home directory are refused.
+  `UNVERIFIABLE-BY-THIS-BACKEND`. The goal-adversary subagent still does it on every run.
+- A toolchain the partner cannot find goes in `adversary.read_paths`. `/` and your home directory are refused.
+- A repository nested in this one is left out of the copy, with a notice.
+- A round that cannot be limited does not run: a CLI other than codex, a codex command with its own sandbox mode,
+  profile or `--add-dir`, a `~/.codex/config.toml` that sets `model_provider` or a base URL, and Windows.
 
-**Not limited:** a CLI other than codex, a codex command with its own sandbox mode, profile or `--add-dir`, a
-`~/.codex/config.toml` that sets `model_provider` or a base URL, and Windows. With no `adversary.scope` set such a round runs as before and the hook says
-the reads are not limited. With `repo` or `files` set it does not run.
+**What the scan does not see.** It knows shapes, not secrets: a password in prose passes, and so does text that is
+sensitive for what it says. It does not read the git history, binary files or files over 2 MB (their number is
+reported). Codex's own web search stays on.
 
-**What this does not do.** The scan knows shapes, not secrets: a password in prose passes, and so does text
-that is sensitive for what it says, such as detection rules or a contract. Only `files` keeps that in, because
-the author decides what goes. A repository nested in this one is left out of the copy, with a notice. It does not read
-the git history, binary files or files over 2 MB (their number is reported), so in `repo` a credential committed once and removed is
-still within reach: replace it. Codex's own web search stays on.
+### The record
 
-Each codex round leaves a record of the commands the partner ran in
-`~/.local/state/goalspec/external-log/` (`$XDG_STATE_HOME` when set), readable only by you.
-
-Every refusal in this section prints `NOT RUN (goalspec external adversary): <why>` and exits 3. A round stopped from
-outside prints `NOT FINISHED (goalspec external adversary): …`. Neither is a verdict.
+Each codex round leaves the commands the partner ran in `~/.local/state/goalspec/external-log/`
+(`$XDG_STATE_HOME` when set), readable only by you. Every refusal in this section prints
+`NOT RUN (goalspec external adversary): <why>` and exits 3. A round stopped from outside prints
+`NOT FINISHED (goalspec external adversary): …`. Neither is a verdict.
 
 ## Contract
 
@@ -233,9 +249,9 @@ identical regardless of backend.
 **One check depends on your partner's reach.** The dead-handoff check (did a decision named as the
 human's actually get *asked*?) is grounded in the session log, because that is the one source the
 executor doesn't author. Whether your partner can read it is a property of **the CLI you chose, not of
-"being external"** — a file-capable partner on the same host (`claude -p --model …`, or gemini
-with filesystem access) can and must go read it; a sandboxed or remote one, and codex with its reads limited
-(the default since 0.74.0), reports
+"being external"** — a file-capable partner on the same host (`claude -p --model …`, or codex/gemini
+with filesystem access) can and must go read it; a sandboxed or remote one, and codex with `adversary.scope`
+`"repo"` or `"files"`, reports
 `UNVERIFIABLE-BY-THIS-BACKEND` and does not count it, since counting would manufacture a `break` on a
 correct ask and passing silently would be toothless. The prompt tells the partner to **test its reach
 rather than assume**.
@@ -255,7 +271,7 @@ sandbox failed the partner's suite runs and its scratch writes, and those failur
 disguised as `ungrounded`/`UNVERIFIED` counts — a broken instrument fabricating findings. The
 recorded fix was to widen the sandbox
 (`codex exec -s workspace-write -c sandbox_workspace_write.network_access=true`), not to narrow it. Since
-0.74.0 a sandbox option in `external_cmd`, this one or any below, also turns the read limit off.
+0.74.0 a sandbox option in `external_cmd`, this one or any below, also leaves the credential files open.
 **Read that as one measured configuration, not as a proof that no read-only setup can work** — an
 external partner broke exactly that overreach in review. The option surface was never exhausted:
 `codex` exposes `--sandbox read-only` alongside `workspace-write`, plus profiles, config overrides
@@ -338,11 +354,11 @@ already enumerates) into a **private linked worktree**, created under the repo's
 instead. Nothing else on the host writes there, so a mutation found there is the partner's, full
 stop. Fail-open: an unborn `HEAD`, a git without `worktree` support, or any materialization failure
 falls back to reviewing the live repo directly — today's (pre-0.44.9) behavior; since 0.74.0 only for a
-partner whose reads are not limited, a limited round does not run — with a diagnostic
+round without `adversary.scope` `"repo"` or `"files"`, which do not run then — with a diagnostic
 noting which commit(s) landed on `HEAD` during the run, if any, since the partner is told never to
 `git commit`. **Two declared gaps, not fixed by this**: (1) isolation only protects reads the
 partner makes RELATIVE to its cwd — an ABSOLUTE payload pointer into the live repo still resolves
-there, bypassing isolation for that one read (not with limited reads, 0.74.0: the live tree is closed); the "paths, not prose, relative-in-repo" calling
+there, bypassing isolation for that one read (not with `adversary.scope` `"repo"` or `"files"`: the live tree is closed); the "paths, not prose, relative-in-repo" calling
 convention is what keeps this narrow. (2) it is a **bet**, not a verified guarantee, that an
 external CLI's directory-trust resolution inherits from being a physical descendant of the project
 — see the codex note above for what was actually observed. **The subagent backend does NOT get this

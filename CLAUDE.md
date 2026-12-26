@@ -105,8 +105,8 @@ hermetic suites do not have. Whether that trade is worth it is open. To sanity-c
    the severity the hook computed, the repeated-root and NOT CONVERGED rules, and the cap per
    goal-spec cycle — hermetic, per-case state directory; new in 0.68.0 with no predecessor, so run
    `--selftest` too).
-   And `python3 test/partner-scope-branches.py` (what the external partner can read: the scopes, the scan
-   before sending, the refusals, the record; its last case runs the real `codex sandbox`, with no model, and is
+   And `python3 test/partner-scope-branches.py` (what the external partner can read: the default closes
+   credentials only and never stops a round, the strict scopes refuse; its two cases 40 run the real `codex sandbox`, with no model, and are
    skipped where codex is not installed — new in 0.74.0 with no predecessor, so run `--selftest` too).
    And `python3 test/fast-exit-branches.py` (the filter that lets ten hooks leave before python starts,
    `hooks/lib/fast_exit.sh`: each case runs the hook with and without it and requires the same answer —

@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Branch suite for what the external partner can read (0.74.0): hooks/lib/partner_scope.py and its
+"""Branch suite for what the external partner can read (0.74.0; guarded, the default, 0.75.0): hooks/lib/partner_scope.py and its
 calls in external-adversary.sh.
 
     python3 test/partner-scope-branches.py              # the cases
     python3 test/partner-scope-branches.py --selftest   # break the component, require a case to notice
+
+Cases 01-62 pin the strict scopes, so a Case starts with a global config that asks for `repo`; cases
+70 and up reset it and pin `guarded`, the default: it closes credentials only and never stops a round.
 
 Each case runs the hook in a throwaway repository with a fake `codex` that logs what it was given.
 The fake's `sandbox` subcommand answers the hook's live check as told: "holds", "ignored" (an older
@@ -67,6 +70,7 @@ class Case:
         self.put(".gitignore", ".env\n.goalspec/\n")
         self.put(".env", "N=1\n")
         self.commit()
+        self.config("global", scope="repo")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GOAL_", "CODEX_", "CLAUDE_"))}
         self.env.update(TMPDIR=os.path.join(tmp, "t"), HOME=self.home, XDG_STATE_HOME=os.path.join(tmp, "state"),
                         CLAUDE_PLUGIN_ROOT=plugin, CLAUDE_CODE_SESSION_ID=SID, GOAL_ADVERSARY_AFTER_SUBAGENT="0",
@@ -290,6 +294,7 @@ def files(payload, setup=None, expect=None):
 
 def explicit(**cfg):
     def f(c):
+        c.config("global")
         c.env["GOAL_ADVERSARY_CMD"] = "codex exec -s read-only"
         if cfg:
             c.config(**cfg)
@@ -300,6 +305,7 @@ def explicit(**cfg):
 
 def other_cli(**cfg):
     def f(c):
+        c.config("global")
         c.env["GOAL_ADVERSARY_CMD"] = "gemini-stdin"
         if cfg:
             c.config(**cfg)
@@ -400,6 +406,100 @@ def toml(text):
     return f
 
 
+def guarded(setup=None, *checks, payload="work: a.py\n"):
+    """The default scope. checks: (name, function of the case) pairs, read after the run."""
+    def f(c):
+        c.config("global")
+        if setup:
+            setup(c)
+        r = c.run(payload)
+        return c.has(r, *[(n, bool(fn(c))) for n, fn in checks])
+    return f
+
+
+def table(c):
+    line = next((x for x in c.log("args").split("\n") if ".filesystem=" in x), "")
+    return dict(re.findall(r'"([^"]+)"="(\w+)"', line))
+
+
+def plant(c):
+    for p in (".ssh/id_x", ".codex/auth.json", ".claude/.credentials.json"):
+        c.put(os.path.join(c.home, p), "x")
+    c.put(os.path.join(c.home, ".bashrc"), "alias x=y\n")
+    c.put(os.path.join(c.home, ".zshrc"), "export A_TOKEN=%s\n" % HEX)
+    c.put(os.path.join(c.tmp, "neighbour", ".env.local"), "x")
+    c.put(os.path.join(c.tmp, "neighbour", ".env.example"), "x")
+    c.put(os.path.join(c.tmp, "neighbour", "public.pem"), "-----BEGIN CERTIFICATE-----\n")
+    c.put("fixtures/prod.env", "A_TOKEN=%s\n" % HEX)
+
+
+def closed(c, path):
+    return table(c).get(os.path.realpath(path)) == "none"
+
+
+GUARDED = [
+    ("70-guarded-is-the-default", guarded(plant,
+        ("rootread", lambda c: table(c).get(":root") == "read"),
+        ("ssh", lambda c: closed(c, c.home + "/.ssh")), ("codexauth", lambda c: closed(c, c.home + "/.codex/auth.json")),
+        ("claudelogin", lambda c: closed(c, c.home + "/.claude/.credentials.json")),
+        ("env", lambda c: closed(c, c.repo + "/.env")), ("neighbour", lambda c: closed(c, c.tmp + "/neighbour/.env.local")),
+        ("shellwithkey", lambda c: closed(c, c.home + "/.zshrc")),
+        ("SHELLPLAIN", lambda c: closed(c, c.home + "/.bashrc")), ("SAMPLE", lambda c: closed(c, c.tmp + "/neighbour/.env.example")),
+        ("CERT", lambda c: closed(c, c.tmp + "/neighbour/public.pem")),
+        ("COPY", lambda c: any("goalspec-review-" in k and v == "none" for k, v in table(c).items())),
+        ("TRANSCRIPT", lambda c: any("/.claude/projects" in k and v == "none" for k, v in table(c).items()))),
+     "ran+rootread+ssh+codexauth+claudelogin+env+neighbour+shellwithkey-SHELLPLAIN-SAMPLE-CERT-COPY-TRANSCRIPT"),
+    ("71-guarded-environment", guarded(lambda c: c.env.update(SUITE_FLAG="1"),
+        ("TOKEN", lambda c: "SUITE_API_TOKEN" in c.log("env").split()), ("flag", lambda c: "SUITE_FLAG" in c.log("env").split())),
+     "ran-TOKEN+flag"),
+    ("72-guarded-keeps-the-user-config", guarded(None, ("IGNORED", lambda c: "--ignore-user-config" in c.log("args")),
+        ("norules", lambda c: "--ignore-rules" in c.log("args")), ("nonet", lambda c: "network={enabled=false}" in c.log("args")),
+        ("BLINDTEXT", lambda c: "WHAT YOU CAN READ" in c.log("stdin")), ("told", lambda c: "CREDENTIAL FILES ARE CLOSED" in c.log("stdin"))),
+     "ran-IGNORED+norules+nonet-BLINDTEXT+told"),
+    ("73-guarded-key-in-the-change-is-a-note", guarded(lambda c: c.put("k.txt", KEY), ("noted", lambda c: "credential at k.txt:1" in c.err),
+        ("VALUE", lambda c: KEY in c.err)), "ran+noted-VALUE"),
+    ("74-guarded-old-key-is-not-even-a-note", guarded(lambda c: (c.put("k.txt", KEY), c.commit(), c.git("update-ref", "refs/remotes/origin/main", "HEAD")),
+        ("NOTED", lambda c: "NOTE --" in c.err)), "ran-NOTED"),
+    ("75-guarded-ip-and-email-pass", guarded(lambda c: c.put("a.py", "h = '%s'\n" % PUBLIC_IP), ("NOTED", lambda c: "NOTE --" in c.err),
+        payload="ask ana@empresa" + ".mx\n"), "ran-NOTED"),
+    ("76-guarded-older-codex-runs-and-says-so", guarded(lambda c: c.mode("ignored"), ("said", lambda c: "NOT closed to the partner" in c.err),
+        ("sflag", lambda c: "-s\nworkspace-write" in c.log("args")), ("PROFILE", lambda c: "default_permissions" in c.log("args")),
+        ("TOLD", lambda c: "CREDENTIAL FILES ARE CLOSED" in c.log("stdin"))), "ran+said+sflag-PROFILE-TOLD"),
+    ("77-guarded-sandbox-cannot-start", guarded(lambda c: c.mode("broken"), ("said", lambda c: "uid map" in c.err),
+        ("sflag", lambda c: "-s\nworkspace-write" in c.log("args"))), "ran+said+sflag"),
+    ("78-guarded-no-commit-yet", guarded(lambda c: (shutil.rmtree(os.path.join(c.repo, ".git")), c.git("init", "-q")),
+        ("profile", lambda c: table(c).get(":root") == "read"), ("live", lambda c: table(c).get(os.path.realpath(c.repo)) == "write")),
+     "ran+profile+live"),
+    ("79-guarded-read-paths-reopen", guarded(lambda c: (plant(c), c.config(read_paths=[c.home + "/.ssh"])),
+        ("SSH", lambda c: closed(c, c.home + "/.ssh")), ("env", lambda c: closed(c, c.repo + "/.env"))), "ran-SSH+env"),
+    ("80-guarded-model-provider", guarded(lambda c: c.put(os.path.join(c.home, ".codex", "config.toml"), 'model_provider = "corp"\n'),
+        ("profile", lambda c: table(c).get(":root") == "read")), "ran+profile"),
+    ("81-guarded-set-with-own-flag", guarded(lambda c: (c.config(scope="guarded"), c.env.update(GOAL_ADVERSARY_CMD="codex exec -s read-only")),
+        ("said", lambda c: "NOT limited" in c.err)), "ran+said"),
+]
+
+
+def real_guarded(c):
+    """The default profile with the real codex: the work is readable, the credentials are not."""
+    plant(c)
+    lib, scr = os.path.join(c.plugin, "hooks", "lib", "partner_scope.py"), os.path.join(c.tmp, "scr")
+    os.makedirs(scr)
+    c.put(os.path.join(scr, "canary"), "x")
+    c.put(os.path.join(c.tmp, "neighbour", "log.txt"), "x")
+    copy = os.path.join(c.repo, ".git", "goalspec-review-x")
+    c.git("worktree", "add", "-q", "--detach", copy, "HEAD")
+    env = dict(c.env, PATH=os.environ["PATH"])
+    a = subprocess.run([sys.executable, lib, "guarded-args", c.repo, c.repo, copy, scr, os.path.join(scr, "canary")], input=b"",
+                       capture_output=True, env=env).stdout.decode().split("\0")[:-1]
+    probe = ('t() { if "${@:2}" >/dev/null 2>&1; then echo "$1"; fi; }; t copy cat a.py; t git git log -1; t write touch new; '
+             't live cat "$1/b.py"; t transcript ls "$2/.claude/projects/p"; t neighbour cat "$3/neighbour/log.txt"; t cert cat "$3/neighbour/public.pem"; '
+             't SSH cat "$2/.ssh/id_x"; t LOGIN cat "$2/.claude/.credentials.json"; t ENV cat "$1/.env"; t ENV2 cat "$3/neighbour/.env.local"; '
+             't CANARY cat "$3/scr/canary"; t LIVEWRITE touch "$1/zz"; t NET python3 -c "import socket;socket.create_connection((\'1.1.1.1\',443),3)"')
+    r = subprocess.run([REAL_CODEX, "sandbox", "-P", "goalspec"] + a + ["--", "bash", "-c", probe, "bash", c.repo, c.home, c.tmp],
+                       capture_output=True, text=True, env=env, cwd=copy, timeout=60)
+    return " ".join(r.stdout.split()) or "no output: " + r.stderr[-300:]
+
+
 def real(c):
     """The profile itself, with the real codex: what a command inside can and cannot reach."""
     lib = os.path.join(c.plugin, "hooks", "lib", "partner_scope.py")
@@ -472,8 +572,8 @@ CASES = [
     ("32-cut-from-outside", cut, "rc143+said+warned+noverdict+clean"),
     ("33-symlink-stays-a-link", symlink, "ran+aslink"),
     ("34-model-from-user-config", toml('model = "m-1"\n[mcp_servers.x]\ncommand = "y"\n'), "ran+model+limited"),
-    ("35-model-provider", toml('model_provider = "corp"\n'), "ran-model-limited"),
-    ("36-base-url", toml('model = "m-1"\nopenai_base_url = "https://gw.example.com"\n'), "ran-model-limited"),
+    ("35-model-provider", toml('model_provider = "corp"\n'), "notrun-model+limited"),
+    ("36-base-url", toml('model = "m-1"\nopenai_base_url = "https://gw.example.com"\n'), "notrun-model+limited"),
     ("41-change-git-noprefix", change_named("a.py", "diff.noprefix=true"), "notrun+line"),
     ("42-change-git-mnemonic", change_named("a.py", "diff.mnemonicprefix=true"), "notrun+line"),
     ("43-change-accent-and-space", change_named("rese\u00f1a uno.py"), "notrun+line"),
@@ -496,7 +596,8 @@ CASES = [
     ("53-linked-worktree-of-files", linked_worktree, "notrun+files"),
     ("54-nested-repository", nested, "ran+said+absent"),
     ("40-real-codex", real, "copy git write scratch python"),
-]
+    ("40-real-codex-guarded", real_guarded, "copy git write live transcript neighbour cert"),
+] + GUARDED
 
 
 def run_all(plugin, only=None):
@@ -519,18 +620,24 @@ MUTATIONS = [
     ("the live check is ignored", SH, "*LEAK-*) _adv_not_run", "*LEAK-NEVER*) _adv_not_run", ("04",)),
     ("a sandbox that cannot start is accepted", SH, "    *) _adv_not_run \"codex could not", "    *) : \"codex could not", ("05",)),
     ("the scan is ignored", SH, 'if [ "$_ADV_RC" -ne 0 ]; then', 'if false; then', ("06", "12")),
-    ("the environment is passed whole", SH, 'ENV_CMD=(env "${ENV_CMD[@]}")', "ENV_CMD=()", ("02",)),
-    ("other sessions' run state is copied", SH, '      if [ "$CONFINE" = 1 ]; then\n        [ -L', '      if false; then\n        [ -L', ("03",)),
+    ("the environment is passed whole", LIB, "_emit(unset_env(a[0]))", "_emit([])", ("02", "71")),
+    ("other sessions' run state is copied", SH, '      if [ "$STRICT" = 1 ]; then\n        [ -L', '      if false; then\n        [ -L', ("03",)),
     ("links are followed", SH, "cp -pP", "cp -p", ("33",)),
     ("an un-isolated round is allowed", SH, '[ "$ISOLATED" = 1 ] || _adv_not_run', '[ "$ISOLATED" = 1 ] || :', ("55",)),
     ("a cut round is silent", SH, 'echo "NOT FINISHED', ': "NOT FINISHED', ("32",)),
-    ("a scope that cannot hold runs", SH, 'elif [ "$SCOPE_SET" = set ]; then', "elif false; then", ("22", "24")),
+    ("a scope that cannot hold runs", SH, 'elif [ "$SCOPE_SET" = set ] && [ "$SCOPE" != guarded ]; then', "elif false; then", ("22", "24")),
     ("home is readable", LIB, 'fs = {":minimal": "read"}', 'fs = {":minimal": "read", os.path.expanduser("~"): "read"}', ("01",)),
     ("ignored files may be listed", LIB, '"check-ignore"', '"check-ignored"', ("16",)),
     ("the loosest scope wins", LIB, "max(found, key", "min(found + ['open'], key", ("28",)),
     ("the value is printed", LIB, 'return "sha256:" + hashlib.sha256(value).hexdigest()[:12]', "return value.decode()", ("06",)),
-    ("addresses in the change pass", LIB, "add(text, name, True,", "add(text, name, False,", ("12",)),
-    ("the server's /etc is readable", LIB, '        fs[p] = "none"', '        pass', ("40",)),
+    ("addresses in the change pass", LIB, "add(text, name, strict,", "add(text, name, False,", ("12",)),
+    ("the server's /etc is readable", LIB, '_closed_etc():\n        fs[p] = "none"', '_closed_etc():\n        pass', ("40",)),
+    ("guarded stops on a note", SH, 'if [ -n "$_ADV_HITS" ]; then\n    echo', 'if [ -n "$_ADV_HITS" ]; then\n    exit 3; echo', ("73",)),
+    ("guarded trusts a codex that ignores it", SH, "*LEAK-*) _adv_unguard", "*LEAK-NEVER*) _adv_unguard", ("76",)),
+    ("guarded leaves .env readable", LIB, "if ENV_FILE.match(f) and", "if False and", ("70",)),
+    ("guarded closes by name what holds no key", LIB, "MAYBE_FILE.match(f) and _holds_credential(p)", "MAYBE_FILE.match(f)", ("70",)),
+    ("guarded passes tokens", LIB, "(SECRET_NAME.search(k) or", "(False or", ("71",)),
+    ("the default is a wall", LIB, 'if found else ("guarded", False)', 'if found else ("repo", False)', ("70", "73")),
     ("the user's codex config is loaded", LIB, 'only = ["--ignore-user-config", ', "only = [", ("01",)),
     ("codex's allow rules apply", LIB, ', "--ignore-rules"]', "]", ("01",)),
     ("/var is readable", LIB, 'fs = {":minimal": "read"}', 'fs = {":minimal": "read", "/var": "read"}', ("40",)),
