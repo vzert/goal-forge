@@ -171,7 +171,7 @@ With `repo` and `files`:
   tokens. `~/.codex/config.toml` is not loaded (its MCP servers and hooks run outside the sandbox) except
   `model` and `model_reasoning_effort`; connectors, plugins and the browser are off.
 - **A scan runs before anything is sent.** It looks for credentials in the whole copy and the payload. It
-  looks for public IP addresses and emails (not `noreply@`, `git@` or example domains) in the payload and in what the change adds, and with `files` in
+  looks for public IP addresses and emails (not `noreply@`, `git@`, example domains or the name of an address block, such as `2000::/3`) in the payload and in what the change adds, and with `files` in
   every file. A hit stops the round and names the file, the line and a `sha256:` mark, never the value. For
   a fixture, the human adds that mark to `adversary.scan_allow` (a list). It accepts one exact value, never a
   file or a folder: a real credential added there later still stops the round.

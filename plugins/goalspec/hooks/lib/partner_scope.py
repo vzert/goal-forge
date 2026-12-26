@@ -327,7 +327,7 @@ KEY = re.compile(
 # Run over the lowercased text: with re.I it has no literal prefix to jump to and is many times slower.
 ASSIGN = re.compile(rb"(?:(?:token|secret|passw(?:or)?d|(?:api|access|secret|private|encryption|signing|auth)[_-]?key)[\"']?\s{0,3}[:=]\s{0,3}"
                     rb"|\bbearer\s{1,3})[\"']?([a-z0-9+/_=-]{20,})")
-URL_PASS = re.compile(rb"://[^/\s:@\"'<>{}$]{1,64}:([^@\s/\"'<>{}$*]{8,128})@")  # postgres://user:pass@host
+URL_PASS = re.compile(rb"://[^/\s:@\"'<>{}$]{0,64}:([^@\s/\"'<>{}$*]{8,128})@")  # postgres://user:pass@host, redis://:pass@host
 KEY_HINTS = (b"-----BEGIN", b"sk-", b"gh", b"AKIA", b"xox", b"AIza", b"eyJ", b"k_live_")
 IP = re.compile(rb"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?!\w|\.\w)")
 IP6 = re.compile(rb"(?<![\w:.])[23][0-9A-Fa-f]{3}:(?:[0-9A-Fa-f]{0,4}:){1,6}[0-9A-Fa-f]{0,4}(?![\w:])")  # 2000::/3

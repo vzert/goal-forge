@@ -224,7 +224,7 @@ def credential_forms(c):
             "print(json.dumps([len(s.find(x.encode(), False)) for x in json.loads(sys.argv[2])]))")
     v = "AbCdEfGhIj" + "KlMnOpQrStUvWxYz0123456789"
     seen = ["AWS_SECRET_ACCESS_KEY=" + v, "Authorization: Bearer " + v, "ENCRYPTION_KEY: '%s'" % v, '"api_key": "%s"' % v,
-            "postgres://app:s3cr" + "etPass9@db/x"]
+            "postgres://app:s3cr" + "etPass9@db/x", "redis://:s3cr" + "etPass9@cache:6379/0"]
     unseen = ["postgres://user:password@host/db", "https://u:${DB_PASS1}@h", "bearer token_from_the_environment", "access_key = config.get('x')"]
     r = subprocess.run([sys.executable, "-B", "-c", code, os.path.join(c.plugin, "hooks", "lib"), json.dumps(seen + unseen)],
                        capture_output=True, text=True)
@@ -489,7 +489,7 @@ CASES = [
     ("56-broken-global-config", broken_global, "notrun+named-blamesdata"),
     ("57-scan-crashes", scan_crashes, "notrun+said-blamesdata"),
     ("58-config-flat-key", bad_config('{"adversary.scope": "files"}'), "notrun"),
-    ("59-credential-forms", credential_forms, "[1, 1, 1, 1, 1, 0, 0, 0, 0]"),
+    ("59-credential-forms", credential_forms, "[1, 1, 1, 1, 1, 1, 0, 0, 0, 0]"),
     ("60-read-paths-root", bad_config('{"adversary": {"read_paths": ["/"]}}'), "notrun"),
     ("61-read-paths-home", bad_config('{"adversary": {"read_paths": ["~"]}}'), "notrun"),
     ("62-read-paths-toolchain", bad_config('{"adversary": {"read_paths": ["/opt/tool"]}}'), "ran"),
