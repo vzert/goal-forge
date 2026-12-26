@@ -16,6 +16,17 @@
         ]
       }
     ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}\"/hooks/save-before-compact.sh",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
     "SessionEnd": [
       {
         "hooks": [

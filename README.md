@@ -286,7 +286,10 @@ compacts a little before that size.
 
 **What a run needs to go through it:** its goal-spec and state in the session's checkpoint file. After a compaction a
 hook reminds the agent to reread that file and the step it was at; it cannot make it. A goal-spec that exists only as text in the
-conversation has no such copy, and the hook cannot point to it.
+conversation has no such copy; since 0.76.0 a second hook makes one right before every compaction, manual or automatic. It copies
+from the transcript, word for word (a very long text is cut, and says so), the goal-spec, the user's last messages and answers, the questions with no answer and
+the background tasks with no final report yet, and tells the summary where they are. It needs nothing from the agent and never delays
+or blocks the compaction. The copy lives until the session ends. No hook can start a compaction by itself: for that, leave automatic compaction on.
 
 What was seen, in scripted audits with planted faults (one user's machine, Opus 5.5, 12 sessions in all):
 
@@ -587,6 +590,8 @@ goal-forge/
     hooks/lib/terminal_actions.py         # shared terminal-command classifier + content exemption, read by gate-goal-close.sh, precheck-terminal-push.sh, and check-usage-budget.sh below
     hooks/check-usage-budget.sh           # opt-in, off by default: 5h/7d usage-ceiling nudge (Stop)
     hooks/enable-autoupdate.sh            # SessionStart: idempotently enables marketplace auto-update
+    hooks/save-before-compact.sh          # PreCompact: copies what an open run holds from the transcript, and tells the summary where it is
+    hooks/lib/compact_state.py            # what that copy holds
     hooks/announce-checkpoint-name.sh     # SessionStart: names this session's checkpoint file; after a compaction, reminds the agent to reread it
     hooks/external-adversary.sh           # optional: route the adversary to a different model/CLI
     hooks/lib/partner_scope.py            # what that model/CLI can read: everything but credentials, unless adversary.scope says less
