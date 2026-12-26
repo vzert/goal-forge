@@ -76,7 +76,7 @@ class Case:
     def put(self, path, text):
         path = os.path.join(self.repo, path)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as fh:
+        with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
 
     def git(self, *a):
@@ -120,7 +120,7 @@ def c01(c):
     a = c.log("args")
     table = next((x for x in a.split("\n") if ".filesystem=" in x), "")
     return c.has(r, ("profile", 'default_permissions="goalspec"' in a), ("nonet", "network={enabled=false}" in a),
-                 ("nouserconfig", "--ignore-user-config" in a), ("noconnectors", "features.apps=false" in a),
+                 ("nouserconfig", "--ignore-user-config" in a), ("norules", "--ignore-rules" in a), ("noconnectors", "features.apps=false" in a),
                  ("nosflag", "\n-s\n" not in a), ("copy", "goalspec-review-" in table),
                  ("nohome", '"%s"=' % c.home not in table and '"%s"=' % c.repo not in table),
                  ("told", "WHAT YOU CAN READ" in c.log("stdin")))
@@ -163,10 +163,63 @@ def c07(c):
 
 
 def allow_path(c):
+    """An exception covers one exact value: a path pattern would also cover the next real credential."""
     c.put("fixtures/k.txt", KEY)
     c.commit()
-    c.config(scan_allow=["fixtures/*"])
+    c.config(scan_allow=["fixtures/*", "fixtures/k.txt"])
     return c.run()
+
+
+def change_named(name, *config):
+    def f(c):
+        for kv in config:
+            c.git("config", *kv.split("="))
+        c.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        c.put(name, "x = 1\n++ y\nh = '%s'\n" % PUBLIC_IP)
+        c.commit()
+        r = c.run()
+        return c.has(r, ("line", "public IP at %s:3" % name in c.err))
+    return f
+
+
+def nodiff_attr(c):
+    c.put(".gitattributes", "*.csv -diff\n")
+    c.put("c.csv", "a\n")
+    c.commit()
+    c.put("c.csv", "a\n" + PUBLIC_IP + "\n")
+    return c.run()
+
+
+def remote_token(c):
+    c.git("config", "remote.origin.url", "https://glpat-" + HEX + "@git.example.com/x")
+    return c.run()
+
+
+def bad_config(text):
+    def f(c):
+        c.put(".claude/goal.config.json", text)
+        return c.run()
+    return f
+
+
+def linked_worktree(c):
+    c.put(".gitignore", ".env\n.goalspec/\n.claude/\n")
+    c.commit()
+    c.config(scope="files")
+    main, c.repo = c.repo, os.path.join(c.tmp, "linked")
+    subprocess.run(["git", "-C", main, "worktree", "add", "-q", "--detach", c.repo], check=True, capture_output=True)
+    r = c.run()
+    return c.has(r, ("files", "lists none" in c.err))
+
+
+def nested(c):
+    d = os.path.join(c.repo, "inner")
+    os.makedirs(d)
+    for a in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "i"]):
+        subprocess.run(["git", "-C", d] + a, check=True, capture_output=True)
+    c.put("inner/f.txt", "x")
+    r = c.run()
+    return c.has(r, ("said", "inner/ is another repository" in c.err), ("absent", "inner" not in c.log("files")))
 
 
 def assigned(c):
@@ -263,6 +316,12 @@ def unborn(c):
     return c.run()
 
 
+def no_copy(c):
+    """The copy cannot be made in a repository that is otherwise fine: never the live tree instead."""
+    c.put(".git/worktrees", "in the way")
+    return c.run()
+
+
 def recorded(c):
     d = os.path.join(c.home, ".codex", "sessions", "2026", "01", "01")
     c.put(os.path.join(d, "rollout-x-%s.jsonl" % LOG_ID),
@@ -329,7 +388,8 @@ def real(c):
              't NEIGHBOUR cat "$4/neighbour.txt"; t OUT touch "$2/.git/zz"; t PROJECTS ls "$3/.claude/projects"; '
              't REALHOME ls "$5/.codex/sessions"; t SSH ls "$5/.ssh"; '
              't PROC ls "/proc/$6/root/"; for p in /proc/[0-9]*; do t PROCROOT cat "$p/root$3/secret.txt"; done; '
-             '[ "$(uname)" = Linux ] && t ETC cat /etc/hosts; t NET python3 -c "import socket;socket.create_connection((\'1.1.1.1\',443),3)"')
+             'if [ "$(uname)" = Linux ]; then t ETC cat /etc/hosts; for d in /var /run /opt /boot /srv /root /mnt /usr/local/etc; do '
+             'ls -A $d 2>/dev/null | grep -q . && echo "OPEN:$d"; done; fi; t NET python3 -c "import socket;socket.create_connection((\'1.1.1.1\',443),3)"')
     try:
         r = subprocess.run([REAL_CODEX, "sandbox", "-P", "goalspec"] + a + ["--", "bash", "-c", probe, "bash", scr, c.repo, c.home,
                             c.tmp, os.path.expanduser("~"), str(outsider.pid)], capture_output=True, text=True, env=env,
@@ -337,19 +397,24 @@ def real(c):
     finally:
         outsider.kill()
         outsider.wait()
-    return " ".join(r.stdout.split()) or "no output: " + r.stderr[-300:]
+    got = " ".join(r.stdout.split()) or "no output: " + r.stderr[-300:]
+    if " git " not in got:  # name the cause: this case runs on machines nobody can log into
+        g = subprocess.run([REAL_CODEX, "sandbox", "-P", "goalspec"] + a + ["--", "bash", "-c", "command -v git; git log -1"],
+                           capture_output=True, text=True, env=env, cwd=copy, timeout=60)
+        got += " [git: %s]" % " | ".join((g.stdout + g.stderr).split("\n"))[-400:]
+    return got
 
 
 L = "review-file: "
 CASES = [
-    ("01-default-asks-for-the-limit", c01, "ran+profile+nonet+nouserconfig+noconnectors+nosflag+copy+nohome+told"),
+    ("01-default-asks-for-the-limit", c01, "ran+profile+nonet+nouserconfig+norules+noconnectors+nosflag+copy+nohome+told"),
     ("02-environment-is-clean", c02, "ran+secretgone+path+tmpdir"),
     ("03-copy-holds-only-this-session", c03, "ran+own+noother+noenv+work"),
     ("04-older-codex-ignores-the-limit", sandbox("ignored", "does not hold"), "notrun+why"),
     ("05-sandbox-cannot-start", sandbox("broken", "could not start its sandbox"), "notrun+why"),
     ("06-credential-stops-and-is-masked", c06, "notrun+named+masked"),
     ("07-allowed-by-mark", c07, "ran"),
-    ("08-allowed-by-path", allow_path, "ran"),
+    ("08-a-path-is-no-exception", allow_path, "notrun"),
     ("09-assigned-random-value", assigned, "notrun"),
     ("10-names-are-not-credentials", not_a_key, "ran"),
     ("11-old-ip-outside-the-change", ip_old, "ran"),
@@ -373,11 +438,27 @@ CASES = [
     ("28-project-over-global", layers("files", "repo"), "repo"),
     ("29-strictest-project-wins", reviewed_repo_is_stricter, "files"),
     ("30-no-commit-yet", unborn, "notrun"),
+    ("55-copy-cannot-be-made", no_copy, "notrun"),
     ("31-record", recorded, "ran+cmd+limited+private+said"),
     ("32-cut-from-outside", cut, "rc143+said+warned+noverdict+clean"),
     ("33-symlink-stays-a-link", symlink, "ran+aslink"),
     ("34-model-from-user-config", toml('model = "m-1"\n[mcp_servers.x]\ncommand = "y"\n'), "ran+model+limited"),
     ("35-model-provider", toml('model_provider = "corp"\n'), "ran-model-limited"),
+    ("36-base-url", toml('model = "m-1"\nopenai_base_url = "https://gw.example.com"\n'), "ran-model-limited"),
+    ("41-change-git-noprefix", change_named("a.py", "diff.noprefix=true"), "notrun+line"),
+    ("42-change-git-mnemonic", change_named("a.py", "diff.mnemonicprefix=true"), "notrun+line"),
+    ("43-change-accent-and-space", change_named("rese\u00f1a uno.py"), "notrun+line"),
+    ("44-change-nodiff-attribute", nodiff_attr, "notrun"),
+    ("45-ip-ends-a-sentence", lambda c: c.run("server is " + PUBLIC_IP + ".\n"), "notrun"),
+    ("46-ip-in-a-url", lambda c: c.run("see http://" + PUBLIC_IP + "/1\n"), "notrun"),
+    ("47-ipv6", lambda c: c.run("server is 2606:4700:" + "4700::6810:84e5.\n"), "notrun"),
+    ("48-times-versions-private-ips", lambda c: c.run("2026:12:25 12:34:56 v1.2.3.4 10.0.0.1 1.2.3 std::x 2001:db8::1\n"), "ran"),
+    ("49-token-in-a-remote", remote_token, "notrun"),
+    ("50-config-trailing-comma", bad_config('{"adversary": {"scope": "files",}}'), "notrun"),
+    ("51-config-scope-misplaced", bad_config('{"scope": "files"}'), "notrun"),
+    ("52-config-with-bom", bad_config("\ufeff" + '{"adversary": {"scope": "files"}}'), "notrun"),
+    ("53-linked-worktree-of-files", linked_worktree, "notrun+files"),
+    ("54-nested-repository", nested, "ran+said+absent"),
     ("40-real-codex", real, "copy git write scratch python"),
 ]
 
@@ -405,7 +486,7 @@ MUTATIONS = [
     ("the environment is passed whole", SH, 'ENV_CMD=(env "${ENV_CMD[@]}")', "ENV_CMD=()", ("02",)),
     ("other sessions' run state is copied", SH, '      if [ "$CONFINE" = 1 ]; then\n        [ -L', '      if false; then\n        [ -L', ("03",)),
     ("links are followed", SH, "cp -pP", "cp -p", ("33",)),
-    ("an un-isolated round is allowed", SH, '[ "$ISOLATED" = 1 ] || _adv_not_run', '[ "$ISOLATED" = 1 ] || :', ("30",)),
+    ("an un-isolated round is allowed", SH, '[ "$ISOLATED" = 1 ] || _adv_not_run', '[ "$ISOLATED" = 1 ] || :', ("55",)),
     ("a cut round is silent", SH, 'echo "NOT FINISHED', ': "NOT FINISHED', ("32",)),
     ("a scope that cannot hold runs", SH, 'elif [ "$SCOPE_SET" = set ]; then', "elif false; then", ("22", "24")),
     ("home is readable", LIB, 'fs = {":minimal": "read"}', 'fs = {":minimal": "read", os.path.expanduser("~"): "read"}', ("01",)),
@@ -414,7 +495,11 @@ MUTATIONS = [
     ("the value is printed", LIB, 'return "sha256:" + hashlib.sha256(value).hexdigest()[:12]', "return value.decode()", ("06",)),
     ("addresses in the change pass", LIB, "add(text, name, True,", "add(text, name, False,", ("12",)),
     ("the server's /etc is readable", LIB, '        fs[p] = "none"', '        pass', ("40",)),
-    ("the user's codex config is loaded", LIB, 'only = ["--ignore-user-config"]', "only = []", ("01",)),
+    ("the user's codex config is loaded", LIB, 'only = ["--ignore-user-config", ', "only = [", ("01",)),
+    ("codex's allow rules apply", LIB, ', "--ignore-rules"]', "]", ("01",)),
+    ("/var is readable", LIB, 'fs = {":minimal": "read"}', 'fs = {":minimal": "read", "/var": "read"}', ("40",)),
+    ("a broken config reads as empty", LIB, '        raise ValueError("%s cannot be read', '        return {}\n        raise ValueError("%s cannot be read', ("50",)),
+    ("the main checkout's config is not read", LIB, "roots.append(os.path.dirname(common))", "pass", ("53",)),
 ]
 
 

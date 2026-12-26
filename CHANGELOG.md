@@ -23,7 +23,7 @@ version bump are never delivered to already-installed users.
 - `adversary.scope`: `"repo"` (default), `"files"` (only the files the payload lists, for a repository with
   client data) or `"open"` (as before).
 - A scan before anything is sent: credentials in the whole copy; public IPs and emails in the payload and the
-  change, or in every file with `"files"`. `adversary.scan_allow` lists what the human accepts.
+  change, or in every file with `"files"`. `adversary.scan_allow` lists the exact values the human accepts.
 - A record of the commands each codex round ran, in `~/.local/state/goalspec/external-log/`.
 - A round stopped from outside says `NOT FINISHED` instead of ending in silence.
 
@@ -31,10 +31,11 @@ version bump are never delivered to already-installed users.
 
 - Codex no longer checks the transcript for decisions never asked: it reports that check as
   `UNVERIFIABLE-BY-THIS-BACKEND`. The goal-adversary subagent still does it on every run.
-- **Rounds that ran before can now be refused** (`NOT RUN`, exit 3): a scan hit, a repository with no commit, a
-  directory outside git, a codex too old for the profile, or a host where its sandbox cannot start.
+- **Rounds that ran before can now be refused** (`NOT RUN`, exit 3): a scan hit, a config file that does not
+  parse, a repository with no commit, a directory outside git, a codex too old for the profile, or a host where its sandbox cannot start.
+- A repository, worktree or changed submodule nested in the reviewed one is left out of the copy, with a notice.
 - Not limited, and the hook says so: other CLIs, a codex command with its own sandbox mode or profile, a codex
-  `model_provider`, and Windows. With `adversary.scope` set to `"repo"` or `"files"` those do not run.
+  config that sets `model_provider` or a base URL, and Windows. With `adversary.scope` set to `"repo"` or `"files"` those do not run.
 
 ### Fixed
 

@@ -837,6 +837,13 @@ _adv_materialize_reviewed_state() {
   _src="$1"; _dst="$2"
   _adv_cp_one() {
     _d="$_dst/$1"
+    # An untracked repository or worktree inside this one, or a submodule: git lists the directory, not
+    # its files. A limited round goes on without it and says so (0.74.0); before, the copy failed and
+    # the round read the live tree.
+    if [ "$CONFINE" = 1 ] && [ -d "$_src/$1" ] && [ ! -L "$_src/$1" ]; then
+      echo "external-adversary: $1 is another repository inside this one; the partner does not see its changes." >&2
+      return 0
+    fi
     if [ -e "$_src/$1" ] || [ -L "$_src/$1" ]; then
       # -P: a link is copied as a link. Followed, it brought the content of a file outside the
       # repository, or of an ignored one, into the copy (0.74.0).
@@ -963,13 +970,13 @@ PARTNER_ARGS=()
 ENV_CMD=()
 ADV_CANARY=""
 if [ "$CONFINE" = 1 ]; then
-  [ "$ISOLATED" = 1 ] || _adv_not_run "the partner reads only a private copy of the repository, and that copy could not be made (the line above says why; outside a git repository, or before its first commit, there is none). Commit once, or the human sets adversary.scope to \"open\"."
+  [ "$ISOLATED" = 1 ] || _adv_not_run "the partner reads only a private copy of the repository, and that copy could not be made (a line above says why, when git gave a cause; outside a git repository, or before its first commit, there is none). Fix that, or the human sets adversary.scope to \"open\"."
   [ -n "$ADV_TMP" ] || _adv_not_run "there is no private scratch directory (mktemp failed), so the partner's reads cannot be limited."
   _ADV_RC=0
   _ADV_HITS=$(printf '%s' "$PAYLOAD" | "$PY" "$SCOPE_PY" scan "$SCOPE" "$RUN_FROM" "$REPO_ROOT" "$REVIEW_ROOT" "$GIT_COMMON_DIR") || _ADV_RC=$?
   if [ "$_ADV_RC" -ne 0 ]; then
     [ -n "$_ADV_HITS" ] || _ADV_HITS="(the scan itself failed, exit $_ADV_RC)"
-    _adv_not_run "the scan found what looks like private data in what the partner would read, and nothing was sent. Take it out of the file or the payload (a credential in git also has to be replaced). If it is a fixture, the human adds the file or the sha256: mark to adversary.scan_allow." "$_ADV_HITS"
+    _adv_not_run "the scan found what looks like private data in what the partner would read, and nothing was sent. Take it out of the file or the payload (a credential in git also has to be replaced). If it is a fixture, the human adds its sha256: mark to adversary.scan_allow." "$_ADV_HITS"
   fi
   while IFS= read -r -d '' _x; do ENV_CMD[${#ENV_CMD[@]}]="-u"; ENV_CMD[${#ENV_CMD[@]}]="$_x"; done < <("$PY" "$SCOPE_PY" unset-env)
   [ "${#ENV_CMD[@]}" -gt 0 ] && ENV_CMD=(env "${ENV_CMD[@]}")

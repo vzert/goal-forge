@@ -25,7 +25,6 @@ and the scan reads the files, not the history. The scan knows shapes, not secret
 prose passes. It does not read binary files or files over 2 MB. Codex's own web search is not
 limited. Every refusal here means NO ROUND, never a hold.
 """
-import fnmatch
 import glob
 import hashlib
 import ipaddress
@@ -45,22 +44,41 @@ MAX_BYTES = 2_000_000
 
 # --- configuration --------------------------------------------------------------------------------
 def _adversary(path):
+    """The `adversary` object of one config file; {} when the file does not exist. A file that is there and
+    cannot be used raises ValueError: read as empty, a typo turned `files` into `repo` in silence."""
     try:
-        with open(path, encoding="utf-8") as fh:
-            a = json.load(fh).get("adversary")
-        return a if isinstance(a, dict) else {}
-    except (OSError, ValueError, AttributeError):
+        with open(path, encoding="utf-8-sig") as fh:
+            conf = json.load(fh)
+    except (FileNotFoundError, NotADirectoryError):
         return {}
+    except (OSError, ValueError) as e:
+        raise ValueError("%s cannot be read (%s), so what the partner may read is unknown" % (path, e))
+    adv = conf.get("adversary", {}) if isinstance(conf, dict) else None
+    if not isinstance(adv, dict):
+        raise ValueError("%s: \"adversary\" must be an object" % path)
+    if "scope" in conf:
+        raise ValueError("%s sets \"scope\" outside \"adversary\", where nothing reads it" % path)
+    return adv
 
 
 def _project_configs(run_from, repo):
     pinned = os.environ.get("GOAL_CONFIG_PATH")
     out = [os.path.join(run_from, pinned)] if pinned else []
-    roots = [run_from, _git(run_from, "rev-parse", "--show-toplevel").strip(), repo]
-    for r in roots:
-        p = os.path.join(r, ".claude", "goal.config.json") if r else ""
-        if p and p not in out:
-            out.append(p)
+    for r in (run_from, repo):
+        if not r:
+            continue
+        roots = [r, _git(r, "rev-parse", "--show-toplevel").strip(),
+                 _git(r, "rev-parse", "--show-superproject-working-tree").strip()]
+        # A linked worktree lacks the config when git ignores it: read the main checkout's too.
+        common = _git(r, "rev-parse", "--git-common-dir").strip()
+        if common:
+            common = os.path.realpath(os.path.join(r, common))
+            if os.path.basename(common) == ".git":
+                roots.append(os.path.dirname(common))
+        for root in roots:
+            p = os.path.join(root, ".claude", "goal.config.json") if root else ""
+            if p and p not in out:
+                out.append(p)
     return out
 
 
@@ -88,12 +106,17 @@ def _list(run_from, repo, key):
     return out
 
 
-def _git(cwd, *args):
+def _git(cwd, *args, must=False):
+    """git's output; '' when it fails, or an exception with must=True (a scan of nothing is no scan)."""
     try:
-        r = subprocess.run(["git", "-C", cwd or "."] + list(args), capture_output=True, timeout=60)
-        return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
+        r = subprocess.run(["git", "-C", cwd or "."] + list(args), capture_output=True, timeout=120)
     except (OSError, subprocess.SubprocessError):
+        if must:
+            raise
         return ""
+    if r.returncode != 0 and must:
+        raise RuntimeError("git %s failed" % args[0])
+    return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
 
 
 # --- the codex command ----------------------------------------------------------------------------
@@ -132,8 +155,9 @@ def cannot_confine(cmd):
         return "external_cmd sets its own sandbox mode or profile"
     if os.name == "nt":
         return "not measured on Windows"
-    if _user_toml().get("model_provider", '"openai"').strip("\"'") != "openai":
-        return "~/.codex/config.toml sets a model_provider, which needs that file loaded"
+    top = _user_toml()
+    if top.get("model_provider", '"openai"').strip("\"'") != "openai" or "openai_base_url" in top or "chatgpt_base_url" in top:
+        return "~/.codex/config.toml sets where the model runs, which needs that file loaded"
     return ""
 
 
@@ -163,6 +187,11 @@ def _program_roots(codex):
         for sub in ("bin", "lib", "opt", "Cellar", "share", "Frameworks"):
             if os.path.isdir(os.path.join(prefix, sub)):
                 roots.add(os.path.join(prefix, sub))
+    # macOS: /usr/bin/git and /usr/bin/python3 are stubs that start the real ones from here.
+    for p in ("/Library/Developer/CommandLineTools", "/var/db/xcode_select_link", "/private/var/db/xcode_select_link",
+              "/Applications/Xcode.app/Contents/Developer", "/opt/homebrew/etc/gitconfig", "/usr/local/etc/gitconfig"):
+        if sys.platform == "darwin" and os.path.lexists(p):
+            roots.update((p, os.path.realpath(p)))
     return sorted(roots)
 
 
@@ -216,7 +245,9 @@ def codex_args(cmd, codex, review, common, scratch, extra):
             "-c", "shell_environment_policy.include_only=" + json.dumps(sorted(ENV_KEEP) + ["LC_*"], separators=(",", ":")),
             # A __pycache__ it leaves in the copy would count as the partner changing the work.
             "-c", 'shell_environment_policy.set={PYTHONDONTWRITEBYTECODE="1"}']
-    only = ["--ignore-user-config"]
+    # --ignore-rules: an `allow` rule ("don't ask again for commands that start with ...") runs its
+    # command outside the sandbox, and `codex sandbox` cannot show it, so the live check would pass.
+    only = ["--ignore-user-config", "--ignore-rules"]
     # Tools that run outside the sandbox: ChatGPT connectors, plugins, hooks, a browser, the desktop.
     for f in ("apps", "plugins", "hooks", "browser_use", "browser_use_external", "in_app_browser", "computer_use"):
         only += ["-c", "features.%s=false" % f]
@@ -290,7 +321,8 @@ KEY = re.compile(
 # Run over the lowercased text: with re.I it has no literal prefix to jump to and is many times slower.
 ASSIGN = re.compile(rb"(?:token|secret|passw(?:or)?d|api_?key)[\"']?\s{0,3}[:=]\s{0,3}[\"']?([a-z0-9+/_=-]{20,})")
 KEY_HINTS = (b"-----BEGIN", b"sk-", b"gh", b"AKIA", b"xox", b"AIza", b"eyJ", b"k_live_")
-IP = re.compile(rb"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.]|/\d)")
+IP = re.compile(rb"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?!\w|\.\w)")
+IP6 = re.compile(rb"(?<![\w:.])[23][0-9A-Fa-f]{3}:(?:[0-9A-Fa-f]{0,4}:){1,6}[0-9A-Fa-f]{0,4}(?![\w:])")  # 2000::/3
 # Anchored on the @: a pattern that starts with the name part took 17 s on a 2,200-file repository.
 MAIL = re.compile(rb"@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,}\b")
 MAIL_NAME = re.compile(rb"[A-Za-z0-9_.+-]+$")
@@ -315,7 +347,7 @@ def find(data, people):
         if _random(data[m.start(1):m.end(1)]):
             out.append(("credential", m.start(1), data[m.start(1):m.end(1)]))
     if people:
-        for m in IP.finditer(data):
+        for m in list(IP.finditer(data)) + list(IP6.finditer(data)):
             s = m.group(0).decode()
             try:
                 if ipaddress.ip_address(s).is_global and s not in KNOWN_IP:
@@ -338,8 +370,6 @@ def scan(scope, review, common, payload, allow):
     found, unread = [], 0
 
     def add(data, name, people, line_of=None):
-        if any(fnmatch.fnmatch(name, a) for a in allow):
-            return
         for kind, at, value in find(data, people):
             if _mark(value) not in allow:
                 line = line_of(at) if line_of else data.count(b"\n", 0, at) + 1
@@ -347,17 +377,22 @@ def scan(scope, review, common, payload, allow):
 
     add(payload.encode("utf-8", "replace"), "(payload)", True)
     if common:
-        try:
-            with open(os.path.join(common, "config"), "rb") as fh:
-                cfg = fh.read()
-            add(cfg, ".git/config", False)
-            for m in re.finditer(rb"://[^/\s:@]*:([^@\s/]+)@", cfg):
-                found.append(("credential", ".git/config", _mark(m.group(1))))
-        except OSError:
-            pass
-    names = _git(review, "ls-files", "-z", "-c", "-o", "--exclude-standard").split("\0")
+        for path in [os.path.join(common, "config")] + glob.glob(os.path.join(common, "modules", "**", "config"), recursive=True):
+            try:
+                with open(path, "rb") as fh:
+                    cfg = fh.read()
+            except OSError:
+                continue
+            name = ".git/" + os.path.relpath(path, common)
+            add(cfg, name, False)
+            # A remote's password, or a token in the place of the user.
+            for m in re.finditer(rb"://(?:[^/\s:@]*:([^@\s/]+)|([^/\s:@]{20,}))@", cfg):
+                mark = _mark(m.group(1) or m.group(2))
+                if mark not in allow:
+                    found.append(("credential", name, mark))
+    names = _git(review, "ls-files", "-z", "-c", "-o", "--exclude-standard", must=True).split("\0")
     names += [os.path.relpath(p, review) for p in glob.glob(os.path.join(review, ".goalspec", "*"))]
-    untracked = set(_git(review, "ls-files", "-z", "-o", "--exclude-standard").split("\0"))
+    untracked = set(_git(review, "ls-files", "-z", "-o", "--exclude-standard", must=True).split("\0"))
     for n in sorted(set(filter(None, names))):
         p = os.path.join(review, n)
         if os.path.islink(p) or not os.path.isfile(p):
@@ -377,17 +412,29 @@ def scan(scope, review, common, payload, allow):
         add(data, n, scope == "files" or n in untracked or n.startswith(".goalspec"))
     if scope == "repo":
         # The rest of the repository may be full of addresses; the change is what this round adds.
-        diff = _git(review, "diff", "-U0", "--no-ext-diff", "--no-textconv", "--no-color", base_commit(review))
-        name, line, added = "", 0, {}
+        # The user's git config can drop or rename the a/ b/ prefixes and quote accented names: pinned here.
+        diff = _git(review, "-c", "core.quotepath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicprefix=false",
+                    "diff", "-U0", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/",
+                    "--ignore-submodules", base_commit(review), must=True)
+        name, line, left, added = "", 0, 0, {}
         for row in diff.split("\n"):
-            if row.startswith("+++ "):
-                name = row[6:] if row.startswith("+++ b/") else ""
-            elif row.startswith("@@"):
-                m = re.search(r"\+(\d+)", row)
-                line = int(m.group(1)) if m else 0
-            elif row.startswith("+") and name:
+            if left and row.startswith("+"):
                 added.setdefault(name, []).append((line, row[1:]))
-                line += 1
+                line, left = line + 1, left - 1
+            elif row.startswith("+++ "):
+                name = row[4:].rstrip("\t").strip('"')[2:]
+            elif row.startswith("@@"):
+                m = re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", row)
+                line, left = int(m.group(1)), int(m.group(2) or 1)
+            elif row.startswith("Binary files "):
+                # A text file marked `-diff` in .gitattributes has no lines here: read it whole.
+                n = re.sub(r'^.* and "?b/(.*?)"? differ$', r"\1", row)
+                p = os.path.join(review, n)
+                if os.path.isfile(p) and not os.path.islink(p) and os.path.getsize(p) <= MAX_BYTES:
+                    with open(p, "rb") as fh:
+                        data = fh.read()
+                    if b"\0" not in data[:8000]:
+                        add(data, n, True)
         for name, rows in added.items():
             text = "\n".join(r for _, r in rows).encode("utf-8", "replace")
             add(text, name, True, lambda at, t=text, r=rows: r[t.count(b"\n", 0, at)][0])
