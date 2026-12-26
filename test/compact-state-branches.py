@@ -153,12 +153,13 @@ def humans(c):
     c.human("<command-name>/goalspec</command-name>\n<command-message>g</command-message>\n<command-args>audita el pago</command-args>")
     c.queued("ALTO: no hagas merge", "human")
     c.queued("PAR3", "peer")
+    c.human("Caveat: esto sí lo escribí yo", origin={"kind": "human"})
     c.tool("Bash", {"command": "ls"}, "t1", "SALIDA")
     c.compact()
     p = c.part("The human's last messages")
     return marks(("accents", "Víctor pidió: no toques producción" in p), ("blocks", "segundo mensaje" in p),
                  ("OTHERS", any(w in p for w in ("PAR", "TAREA", "META", "RESUMEN", "SALIDA", "INTERRUPCION", "MODELO"))),
-                 ("queued", "ALTO: no hagas merge" in p), ("command", "/goalspec audita el pago" in p), ("RAWXML", "<command" in p))
+                 ("queued", "ALTO: no hagas merge" in p), ("anyprefix", "esto sí lo escribí yo" in p), ("command", "/goalspec audita el pago" in p), ("RAWXML", "<command" in p))
 
 
 def questions(c):
@@ -209,8 +210,10 @@ def second_compaction(c):
 def written_spec(c):
     p = os.path.join(c.project, ".goalspec", "checkpoint-%s.md" % SID)
     c.tool("Write", {"file_path": p, "content": SPEC}, "w1", "ok")
+    other = os.path.join(c.tmp, "otro", ".goalspec", os.path.basename(p))
+    c.tool("Write", {"file_path": other, "content": SPEC.replace("CRITERIO-UNO", "CRITERIO-AJENO")}, "w2", "ok")
     c.compact()
-    return marks(("copied", "CRITERIO-UNO" in c.copy), ("where", "(to " + p in c.copy))
+    return marks(("copied", "CRITERIO-UNO" in c.copy), ("where", "(to " + p in c.copy), ("ELSEWHERE", "AJENO" in c.copy))
 
 
 def moved_tasks(c):
@@ -307,7 +310,7 @@ CASES = [
     ("04-run-already-closed", closed_run, "-OUT-FILE"),
     ("05-a-new-run-after-a-close", reopened, "+new-OLDSPEC-OLDMSG+request"),
     ("06-with-a-checkpoint", with_checkpoint, "+path+age+both+reread"),
-    ("07-only-the-human-s-words", humans, "+accents+blocks-OTHERS+queued+command-RAWXML"),
+    ("07-only-the-human-s-words", humans, "+accents+blocks-OTHERS+queued+anyprefix+command-RAWXML"),
     ("08-questions", questions, "+answer+open-ANSWEREDASOPEN+count"),
     ("09-background-tasks", tasks, "+bash+agent-BACK+count"),
     ("10-private-and-out-of-the-project", private, "+mode-PROJECT"),
@@ -317,7 +320,7 @@ CASES = [
     ("15-rejected-questions", rejected, "+open-ANSWEREDLATER-REFUSALASANSWER+count"),
     ("16-the-request-comes-first", request_first, "+few+many+answer"),
     ("17-second-compaction-after-the-close", second_compaction, "+had-FILE-OUT-NOTE"),
-    ("18-spec-written-to-a-file", written_spec, "+copied+where"),
+    ("18-spec-written-to-a-file", written_spec, "+copied+where-ELSEWHERE"),
     ("19-tasks-that-changed-state", moved_tasks, "+timeout-STOPPED+again-DONE"),
     ("20-not-over-yet", not_over_yet, "+monitor+workflow+midway+byname-HANDEDBACK-TODO"),
     ("14-long-texts", long_things, "+bounded+last-FIRST+saysso"),

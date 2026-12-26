@@ -4,7 +4,7 @@ A compaction replaces the conversation with a summary. 0.72.0 sends the agent ba
 afterwards, but that needs a checkpoint, and a current one: a goal-spec posted only as text, an
 answer the human gave ten minutes ago or the id of a task still running had no copy. This one does
 not depend on the agent: right before the compaction the hook copies them from the transcript, word
-for word, into the session's run directory, and tells the summary where they are.
+for word (only very long texts are cut, and it says where), into the session's run directory, and tells the summary where they are.
 
 A closed run is one with a completion-review after its last goal-spec.
 
@@ -61,7 +61,10 @@ def _human_texts(ev):
         return []
     out = []
     for t in [c] if isinstance(c, str) else [b.get("text") for b in c or [] if isinstance(b, dict) and b.get("type") == "text"]:
-        if not isinstance(t, str) or not t.strip() or t.lstrip().startswith(NOT_HUMAN):
+        if not isinstance(t, str) or not t.strip():
+            continue
+        # The prefixes only decide when the event does not say who wrote it.
+        if not (isinstance(origin, dict) and origin.get("kind") == "human") and t.lstrip().startswith(NOT_HUMAN):
             continue
         cmd = COMMAND.search(t) if "<command-name>" in t[:400] else None
         if cmd:
@@ -103,9 +106,10 @@ def collect(transcript, session_id, cwd):
     if first is None:
         return None
     since = "" if close is None else items[close].get("timestamp") or ""
-    spec, where, own = "", "", ta.own_checkpoint_re(session_id)
+    spec, where, own, roots = "", "", ta.own_checkpoint_re(session_id), ta.own_checkpoint_roots(cwd, items)
     for it in items[first:]:
-        mine = it["kind"] == "text" or it["kind"] == "goal_spec_file" and (it.get("plan") or own.search(it.get("path") or ""))
+        mine = it["kind"] == "text" or it["kind"] == "goal_spec_file" and (
+            it.get("plan") or own.search(it.get("path") or "") and ta._in_own_root(it.get("path") or "", cwd, roots))
         if mine and ta.spec_has_body(it.get("text")):
             spec, where = it["text"], it.get("path") or ""
     prompts, asked, answered, answers, calls, tasks = [], {}, set(), [], {}, {}

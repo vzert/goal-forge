@@ -11,10 +11,10 @@ version bump are never delivered to already-installed users.
 ### Added
 
 - **An open run survives a compaction even with no checkpoint.** A `PreCompact` hook (`save-before-compact.sh`)
-  copies from the transcript, word for word, the goal-spec, the user's last messages, their answers, the
+  copies from the transcript, word for word (a very long text is cut, and says so), the goal-spec, the user's last messages, their answers, the
   questions with no answer and the background tasks with no final report yet, into the session's run directory. It
   tells the summary to keep where that file is, and the `SessionStart` hook sends the agent to it afterwards.
-  Silent when no goalspec run is open. It works for `/compact` and for automatic compaction, and it never blocks
+  Silent when no goalspec run is open. Claude Code runs that hook for `/compact` and for automatic compaction; it never blocks
   one: Claude Code skips a blocked compaction without telling the agent, and near the context limit the request
   fails. Seen once with a real `/compact` (headless, a small model, told to follow what the hooks say): the agent
   read the copy and kept the goal-spec, a decision of the user and the round it still owed. Not observed yet: an
