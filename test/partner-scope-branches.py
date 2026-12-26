@@ -202,6 +202,21 @@ def bad_config(text):
     return f
 
 
+def broken_global(c):
+    c.config(scope="files")
+    c.put(os.path.join(c.home, ".claude", "goal.config.json"), "{bad")
+    r = c.run(L + "a.py\n")
+    return c.has(r, ("named", "cannot be read" in c.err), ("blamesdata", "private data" in c.err))
+
+
+def scan_crashes(c):
+    """git fails under the scan: refused, and not called a hit."""
+    c.put(os.path.join(c.bin, "git"), '#!/bin/bash\ncase " $* " in *" ls-files -z "*) exit 9 ;; esac\nexec "%s" "$@"\n' % shutil.which("git"))
+    os.chmod(os.path.join(c.bin, "git"), 0o755)
+    r = c.run()
+    return c.has(r, ("said", "could not finish" in c.err), ("blamesdata", "looks like private data" in c.err))
+
+
 def linked_worktree(c):
     c.put(".gitignore", ".env\n.goalspec/\n.claude/\n")
     c.commit()
@@ -457,6 +472,9 @@ CASES = [
     ("50-config-trailing-comma", bad_config('{"adversary": {"scope": "files",}}'), "notrun"),
     ("51-config-scope-misplaced", bad_config('{"scope": "files"}'), "notrun"),
     ("52-config-with-bom", bad_config("\ufeff" + '{"adversary": {"scope": "files"}}'), "notrun"),
+    ("56-broken-global-config", broken_global, "notrun+named-blamesdata"),
+    ("57-scan-crashes", scan_crashes, "notrun+said-blamesdata"),
+    ("58-config-flat-key", bad_config('{"adversary.scope": "files"}'), "notrun"),
     ("53-linked-worktree-of-files", linked_worktree, "notrun+files"),
     ("54-nested-repository", nested, "ran+said+absent"),
     ("40-real-codex", real, "copy git write scratch python"),

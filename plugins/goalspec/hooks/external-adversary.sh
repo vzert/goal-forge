@@ -840,7 +840,7 @@ _adv_materialize_reviewed_state() {
     # An untracked repository or worktree inside this one, or a submodule: git lists the directory, not
     # its files. A limited round goes on without it and says so (0.74.0); before, the copy failed and
     # the round read the live tree.
-    if [ "$CONFINE" = 1 ] && [ -d "$_src/$1" ] && [ ! -L "$_src/$1" ]; then
+    if [ "$CONFINE" = 1 ] && [ -e "$_src/${1%/}/.git" ] && [ ! -L "$_src/$1" ]; then
       echo "external-adversary: $1 is another repository inside this one; the partner does not see its changes." >&2
       return 0
     fi
@@ -975,7 +975,7 @@ if [ "$CONFINE" = 1 ]; then
   _ADV_RC=0
   _ADV_HITS=$(printf '%s' "$PAYLOAD" | "$PY" "$SCOPE_PY" scan "$SCOPE" "$RUN_FROM" "$REPO_ROOT" "$REVIEW_ROOT" "$GIT_COMMON_DIR") || _ADV_RC=$?
   if [ "$_ADV_RC" -ne 0 ]; then
-    [ -n "$_ADV_HITS" ] || _ADV_HITS="(the scan itself failed, exit $_ADV_RC)"
+    [ -n "$_ADV_HITS" ] || _adv_not_run "the scan for private data could not finish (exit $_ADV_RC; its error is above). It found nothing: this is a failure of the check, not a hit."
     _adv_not_run "the scan found what looks like private data in what the partner would read, and nothing was sent. Take it out of the file or the payload (a credential in git also has to be replaced). If it is a fixture, the human adds its sha256: mark to adversary.scan_allow." "$_ADV_HITS"
   fi
   while IFS= read -r -d '' _x; do ENV_CMD[${#ENV_CMD[@]}]="-u"; ENV_CMD[${#ENV_CMD[@]}]="$_x"; done < <("$PY" "$SCOPE_PY" unset-env)

@@ -56,8 +56,9 @@ def _adversary(path):
     adv = conf.get("adversary", {}) if isinstance(conf, dict) else None
     if not isinstance(adv, dict):
         raise ValueError("%s: \"adversary\" must be an object" % path)
-    if "scope" in conf:
-        raise ValueError("%s sets \"scope\" outside \"adversary\", where nothing reads it" % path)
+    for key in [k for k in conf if k.lower() in ("scope", "adversary.scope")] + [k for k in adv if k.lower() == "scope" != k] \
+            + [k for k in conf if k.lower() == "adversary" != k]:
+        raise ValueError("%s has the key %s, which nothing reads; it is \"adversary\": {\"scope\": ...}" % (path, json.dumps(key)))
     return adv
 
 
@@ -88,9 +89,9 @@ def _global_config():
 
 def resolve_scope(run_from, repo):
     """-> (scope, was it set by the human). An unknown value raises ValueError."""
+    g = _adversary(_global_config())  # read first: a broken one is named here, not later by the scan
     found = [_adversary(p)["scope"] for p in _project_configs(run_from, repo) if "scope" in _adversary(p)]
     if not found:
-        g = _adversary(_global_config())
         found = [g["scope"]] if "scope" in g else []
     for s in found:
         if s not in SCOPES:
@@ -350,7 +351,7 @@ def find(data, people):
         for m in list(IP.finditer(data)) + list(IP6.finditer(data)):
             s = m.group(0).decode()
             try:
-                if ipaddress.ip_address(s).is_global and s not in KNOWN_IP:
+                if ipaddress.ip_address(s).is_global and s not in KNOWN_IP and not s.endswith(".0.0.0"):  # Chrome/120.0.0.0
                     out.append(("public IP", m.start(), m.group(0)))
             except ValueError:
                 pass
@@ -415,7 +416,7 @@ def scan(scope, review, common, payload, allow):
         # The user's git config can drop or rename the a/ b/ prefixes and quote accented names: pinned here.
         diff = _git(review, "-c", "core.quotepath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicprefix=false",
                     "diff", "-U0", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/",
-                    "--ignore-submodules", base_commit(review), must=True)
+                    "--ignore-submodules", "--inter-hunk-context=0", base_commit(review), must=True)
         name, line, left, added = "", 0, 0, {}
         for row in diff.split("\n"):
             if left and row.startswith("+"):
@@ -429,6 +430,8 @@ def scan(scope, review, common, payload, allow):
             elif row.startswith("Binary files "):
                 # A text file marked `-diff` in .gitattributes has no lines here: read it whole.
                 n = re.sub(r'^.* and "?b/(.*?)"? differ$', r"\1", row)
+                if row.endswith('" differ'):  # git escapes a quote, a tab or a backslash in the name
+                    n = re.sub(r"\\(.)", lambda m: {"t": "\t", "n": "\n"}.get(m.group(1), m.group(1)), n)
                 p = os.path.join(review, n)
                 if os.path.isfile(p) and not os.path.islink(p) and os.path.getsize(p) <= MAX_BYTES:
                     with open(p, "rb") as fh:
