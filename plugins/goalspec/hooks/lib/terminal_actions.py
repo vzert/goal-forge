@@ -811,7 +811,9 @@ def read_transcript_text(transcript_path):
 
 
 # A user event with no `origin` that no person wrote: a teammate's or another session's message (541 seen
-# in 35 days on one machine), an interruption mark. A slash command says nothing unless it carries words.
+# in 35 days on one machine), an interruption mark. A slash command counts only when the event says a person
+# typed it and it carries words: a `/compact <instructions>` sent by a script or another agent has no
+# `origin` (the first "word" after 37 of 581 real breaks).
 _NOT_TYPED = ("Another Claude session sent a message", "<teammate-message", "[Request interrupted")
 _COMMAND_TAG = re.compile(r"\s*<command-(name|message)>")
 _COMMAND_WORDS = re.compile(r"<command-args>\s*[^\s<]")
@@ -821,8 +823,9 @@ def _typed_by_human(ev, texts):
     origin = ev.get("origin")
     if ev.get("isCompactSummary") or isinstance(origin, dict) and origin.get("kind") not in (None, "human"):
         return False
+    typed = isinstance(origin, dict) and origin.get("kind") == "human"
     return any(t.strip() and not t.lstrip().startswith(_NOT_TYPED)
-               and not (_COMMAND_TAG.match(t) and not _COMMAND_WORDS.search(t)) for t in texts)
+               and (not _COMMAND_TAG.match(t) or typed and bool(_COMMAND_WORDS.search(t))) for t in texts)
 
 
 def _collect_event(ev, items, state=None):
@@ -931,7 +934,8 @@ def _collect_event(ev, items, state=None):
         entry = next((m for m in (COMMAND_ENTRY_RE.match(u.lstrip()) for u in utexts) if m), None)
         if entry:
             items.append({"kind": "goalspec_entry", "timestamp": ev.get("timestamp"), "text": "",
-                          "skill": "interview" if "interview" in entry.group(0) else "goalspec"})
+                          "skill": "interview" if "interview" in entry.group(0) else "goalspec",
+                          "human": _typed_by_human(ev, utexts)})
         elif utexts and not ev.get("isMeta") and not all(
                 u.lstrip().startswith(HARNESS_TEXT_PREFIXES) for u in utexts):
             # A real user prompt (not a tool_result, not a harness-injected meta
@@ -1521,16 +1525,14 @@ def break_unanswered(items):
     Measured over 35 days on one machine (56 waivers in 33 sessions, nearly all naming the human):
     each of the 8 that let a command through over a break had the human's word after it, so
     asking for it denies none of them. It checks that the human spoke, never what they said. A break
-    quoted again, an older one of the same run included, is not a new break; a break of a run already
-    closed does not count; an entrypoint that is not interactive (or not known) is not held."""
+    quoted again, an older one included, is not a new break, until a hold. A completion-review does not
+    clear it: the agent writes that marker. Text that another program types into the terminal looks
+    like the human's. An entrypoint that is not interactive (or not known) is not held."""
     ep = next((it.get("value") for it in items if it["kind"] == "entrypoint"), None)
     if ep not in RATIFY_ENTRYPOINTS:
         return False
-    close = _last_close_index(items)
     since, seen = None, set()
     for i, it in enumerate(items):
-        if close is not None and i <= close:
-            continue
         if it["kind"] == "relayed_verdict":
             word, now = it.get("verdict"), it.get("line")
         elif it["kind"] == "text":
@@ -1547,8 +1549,8 @@ def break_unanswered(items):
             since = i
             seen.add(now)
     return since is not None and not any(
-        it["kind"] in ("human_answer", "queued_prompt") or it["kind"] == "user_prompt" and it.get("human", True)
-        for it in items[since + 1:])
+        it["kind"] in ("human_answer", "queued_prompt") 
+        or it["kind"] in ("user_prompt", "goalspec_entry") and it.get("human", it["kind"] == "user_prompt") for it in items[since + 1:])
 
 
 def _waiver_window(items, command, tool_use_id):
