@@ -3,7 +3,7 @@
 WHY (0.77.1). Every hook reads the whole transcript, and a transcript only grows: compacting does not
 shrink it. On one machine a session reached 90 MB, most of these hooks took 2 to 8 s each on it, and in
 two days their 10 s limit cut 104 of them. One of the hooks cut was the push precheck, and a hook that
-is cut lets the command through. Of those 90 MB the hooks use about 3.
+is cut lets the command through. The hooks use a small part of those 90 MB.
 
   path(transcript) -> the file a hook should read: the reduced copy, or the transcript itself.
 
@@ -30,7 +30,7 @@ FORMAT = "goalspec-slim-1"
 MIN_BYTES = 2_000_000  # below this, reading the transcript costs less than the bookkeeping
 STEP = 8_000_000
 EDGE = 4096
-LOCK_SECONDS = 4
+LOCK_SECONDS = 2
 SHORT = 1500  # a tool output up to this is kept whole; longer ones only when they hold a NEEDLE
 LONG_INPUT = 4000
 
@@ -47,10 +47,9 @@ def _output(content):
     def cut(t):
         if len(t) <= SHORT or NEEDLE.search(t):
             return t
-        # Cut at a blank, never inside a word: half a path could pass for another. The mktemp-shaped names
-        # of the whole output stay (terminal_actions.seen_temp_names).
-        head = t[:SHORT].rsplit(None, 1)[0]
-        return head + "\n" + "\n".join("/" + n for n in sorted(set(NAME.findall(t))))
+        # Cut at a blank, never inside a word: half a path could pass for another (no blank, no head). The
+        # mktemp-shaped names of the whole output stay (terminal_actions.seen_temp_names).
+        return re.sub(r"\S*$", "", t[:SHORT]) + "\n" + "\n".join("/" + n for n in sorted(set(NAME.findall(t))))
     if isinstance(content, str):
         return cut(content)
     if isinstance(content, list):
@@ -143,6 +142,13 @@ def _update(transcript, directory):
                     done, kept = m["done"], m["kept"]
             except (OSError, ValueError, KeyError, TypeError):
                 pass
+            if not kept:
+                # From zero: a new file, so a hook still reading the old copy keeps it whole.
+                for stale in (meta, copy):
+                    try:
+                        os.unlink(stale)
+                    except FileNotFoundError:
+                        pass
             out = os.open(copy, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
             with os.fdopen(out, "r+b") as dst:
                 dst.truncate(kept)  # what a hook that was cut had written past its last save
@@ -194,9 +200,11 @@ def path(transcript):
         found = transcript
         try:
             least = os.environ.get("GOAL_SLIM_MIN", "")
-            if os.name != "nt" and os.path.getsize(transcript) >= (int(least) if least.isdigit() else MIN_BYTES):
+            name = os.path.splitext(os.path.basename(transcript))[0]
+            # A subagent's transcript (agent-<id>) has no session end that would remove its copy.
+            if os.name != "nt" and not name.startswith("agent-") and os.path.getsize(transcript) >= (int(least) if least.isdigit() else MIN_BYTES):
                 import quiet_mark
-                directory = quiet_mark._directory(os.path.splitext(os.path.basename(transcript))[0])
+                directory = quiet_mark._directory(name)
                 if directory:
                     found = _update(transcript, directory)
         except Exception:

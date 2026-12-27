@@ -72,6 +72,10 @@ def full(t):
     t.tool("Bash", {"command": "mktemp -d"}, "b1", LONG + "/tmp/tmp.AbCdEf1234\n" + LONG)
     t.say(SPEC)
     t.tool("Write", {"file_path": t.cwd + "/.goalspec/checkpoint-%s.md" % SID, "content": SPEC + "| a | done |\n| b | done |\n" + LONG}, "w1", "ok")
+    for name in ("checkpoint-%s.md" % SID, "checkpoint-otra.md"):  # one of this session, one of another
+        os.makedirs(os.path.join(t.cwd, ".goalspec"), exist_ok=True)
+        with open(os.path.join(t.cwd, ".goalspec", name), "w", encoding="utf-8") as fh:
+            fh.write(SPEC)
     t.tool("Write", {"file_path": t.cwd + "/src/x.py", "content": LONG}, "w2", "ok")
     t.tool("AskUserQuestion", {"questions": [{"question": "¿Sigo?"}]}, "q1", "¿Sigo? = sí, ñandú")
     t.tool("Agent", {"subagent_type": "goalspec:goal-adversary", "prompt": LONG, "description": "revisa"}, "a1",
@@ -102,6 +106,10 @@ CALLS = [
     ("precheck-terminal-push.sh", {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "rm -rf /tmp/tmp.AbCdEf1234"}}),
     ("precheck-subagent-model.sh", {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": {"subagent_type": "x", "prompt": "y"}}),
     ("nudge-spec-on-entry.sh", {"hook_event_name": "PostToolUse", "tool_name": "Skill", "tool_input": {"skill": "goalspec:goalspec"}}),
+    ("precheck-checkpoint-overwrite.sh", {"hook_event_name": "PreToolUse", "tool_name": "Write", "tool_input": {
+        "file_path": ".goalspec/checkpoint-%s.md" % SID, "content": "x"}}),
+    ("precheck-checkpoint-overwrite.sh", {"hook_event_name": "PreToolUse", "tool_name": "Write", "tool_input": {
+        "file_path": ".goalspec/checkpoint-otra.md", "content": "x"}}),
     ("save-before-compact.sh", {"hook_event_name": "PreCompact", "trigger": "manual"}),
 ]
 
@@ -310,6 +318,47 @@ def no_state(c):
     return c.same(XDG_STATE_HOME=os.path.join(c.tmp, "archivo"), HOME=os.path.join(c.tmp, "archivo"))
 
 
+def no_blank(c):
+    """A long output with no blank in it: half a name at the cut must not pass for a name."""
+    full(c.t)
+    c.t.tool("Bash", {"command": "x"}, "nb", "a" * (1500 - 14) + "/data.production2026/" + "b" * 3000)
+    return c.same()
+
+
+def nobody_opens_it(c):
+    """Every hook goes through the copy: none opens the session's transcript by itself. route-external-adversary.sh
+    does, on purpose: it only parses the lines that name the adversary."""
+    import re
+    bad = []
+    for n in sorted(os.listdir(os.path.join(c.plugin, "hooks"))):
+        if n.endswith(".sh"):
+            with open(os.path.join(c.plugin, "hooks", n), encoding="utf-8") as fh:
+                if re.search(r"open\((tpath|tp|transcript_path|data\.get\(.transcript_path)", fh.read()):
+                    bad.append(n)
+    return "raw=%s" % (",".join(bad) or "none")
+
+
+def subagent_file(c):
+    full(c.t)
+    new = os.path.join(c.tmp, "agent-abc.jsonl")
+    os.rename(c.t.path, new)
+    c.t.path = new
+    return "%s dirs=%s" % (c.same(), os.path.isdir(os.path.join(c.state, "goalspec", "run-agent-abc")))
+
+
+def slow_first_read(c):
+    """A delete reads the transcript before anything else: the clock is already running."""
+    full(c.t)
+    plug = os.path.join(c.tmp, "plug")
+    shutil.copytree(c.plugin, plug)
+    with open(os.path.join(plug, "hooks", "lib", "terminal_actions.py"), "a", encoding="utf-8") as fh:
+        fh.write("\n_first = seen_temp_names\ndef seen_temp_names(p):\n    import time; time.sleep(2); return _first(p)\n")
+    c.plugin, c.env["CLAUDE_PLUGIN_ROOT"] = plug, plug
+    t = time.time()
+    r = c.hook(PUSH[0], dict(PUSH[1], tool_input={"command": "rm -rf /srv/datos"}), GOAL_PRECHECK_SECONDS="0.7")
+    return "%s quick=%s" % (verdict(r), time.time() - t < 1.9)
+
+
 PUSH = ("precheck-terminal-push.sh", {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "gh pr merge 1"}})
 
 
@@ -347,7 +396,7 @@ def timeout_leaves_room(c):
 
 
 CASES = [
-    ("01-every-hook-same-answer", parity(full), "used=True spoke=5 differ=none"),
+    ("01-every-hook-same-answer", parity(full), "used=True spoke=6 differ=none"),
     ("02-session-with-no-goalspec", parity(lambda t: t.human("hola").say("listo").tool("Bash", {"command": "ls"}, "b", LONG)), None),
     ("03-the-copy-is-small-and-private", smaller, "private=True small=True bulk=False"),
     ("04-the-transcript-grows", grows, "copy same | copy same | read-on=True"),
@@ -366,6 +415,10 @@ CASES = [
     ("17-no-private-directory", no_state, "original same"),
     ("18-old-history-removed-and-more-added", shorter_then_longer, "copy same"),
     ("19-every-reader", every_reader, "copy same ['tmp.AbCdEf1234'] 1 2 True"),
+    ("24-output-with-no-blank", no_blank, "copy same"),
+    ("25-no-hook-opens-the-transcript", nobody_opens_it, "raw=none"),
+    ("26-subagent-transcript", subagent_file, "original same dirs=False"),
+    ("27-out-of-time-on-the-first-read", slow_first_read, "deny time=True quick=True"),
     ("20-out-of-time-stops-the-command", slow("0.7"), "deny time=True quick=True"),
     ("21-in-time-answers-as-before", slow(None), "deny time=False quick=False"),
     ("22-a-command-that-is-not-terminal", slow("0.7", "ls -la"), "allow quick=True"),
@@ -398,6 +451,8 @@ MUTATIONS = [
     ("long outputs lose the temp names", LIB, 'sorted(set(NAME.findall(t)))', "[]", ("19",)),
     ("questions lose their answers", LIB, '"content": _output(b.get("content"))}', '"content": ""}', ("19",)),
     ("thinking is kept", LIB, 'blocks.append({"type": t} if isinstance(b, dict) else b)', "blocks.append(b)", ("03",)),
+    ("half a name stays at the cut", LIB, 're.sub(r"\\S*$", "", t[:SHORT])', "t[:SHORT]", ("24",)),
+    ("a hook opens it by itself", "hooks/precheck-checkpoint-overwrite.sh", "with open(spath,", "with open(tpath,", ("25",)),
     ("the clock never rings", PRE, "_clock.start()", "pass", ("20",)),
     ("the clock lets it through", PRE, '"hookEventName": "PreToolUse", "permissionDecision": "deny",\n        "permissionDecisionReason": ta.OUT', '"hookEventName": "PreToolUse", "permissionDecision": "allow",\n        "permissionDecisionReason": ta.OUT', ("20",)),
 ]

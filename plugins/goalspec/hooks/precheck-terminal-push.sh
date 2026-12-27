@@ -132,16 +132,11 @@ if not isinstance(command, str) or not command.strip():
 
 cwd = data.get("cwd") or os.getcwd()
 
-# 0.55.0: the own-mktemp-dir exemption needs the names this session saw printed by Bash.
-seen = ta.seen_temp_names(data.get("transcript_path")) if ta.DESTRUCTIVE_RE.search(command) else None
-is_term, kind, diffable = ta.is_terminal(command, cwd, seen)
-if not is_term:
-    allow()
-
 # OUT OF TIME IS NOT A YES (0.77.1). A hook the harness cuts lets the command through, and this one was
 # cut twice in two days on a 90 MB transcript with the machine busy. So it stops the command itself a
 # few seconds before that, and says why. The transcript read so far is kept (lib/slim.py): the retry has
-# less to do. hooks.json gives this hook 30 s; both numbers go together.
+# less to do. It starts before the first read of the transcript, which for a delete is the next line.
+# hooks.json gives this hook 30 s; both numbers go together.
 import threading
 _said = threading.Lock()
 
@@ -163,6 +158,12 @@ except ValueError:
 _clock = threading.Timer(LIMIT, _out_of_time)
 _clock.daemon = True
 _clock.start()
+
+# 0.55.0: the own-mktemp-dir exemption needs the names this session saw printed by Bash.
+seen = ta.seen_temp_names(data.get("transcript_path")) if ta.DESTRUCTIVE_RE.search(command) else None
+is_term, kind, diffable = ta.is_terminal(command, cwd, seen)
+if not is_term:
+    allow()
 
 if diffable:
     paths = ta.diff_paths_for(kind, command, cwd)

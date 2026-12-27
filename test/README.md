@@ -1421,7 +1421,7 @@ compaction. Hermetic: per-case HOME, state directory and project. Not covered: t
 
 `python3 test/slim-branches.py` (and `--selftest`). Runs every hook on a synthetic transcript and on its reduced copy and
 requires the same answer; then the ways the copy must not be believed (cut, rewritten, replaced, half written, lost,
-locked) and the clock that makes the push precheck stop a command it had no time to judge. To see any other suite use
+locked), that no hook opens the transcript by itself, and the clock that makes the push precheck stop a command it had no time to judge. To see any other suite use
 the copy, run it with `GOAL_SLIM_MIN=0`. Skipped on Windows, where no copy is made. Not covered: a real machine under
 load.
 
