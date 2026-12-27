@@ -325,6 +325,12 @@ def no_blank(c):
     return c.same()
 
 
+def gone_in_between(c):
+    """The copy is removed after the hook was told to read it: the transcript is read, not an empty session."""
+    full(c.t)
+    return c.lib("os.unlink(P)\nprint(ta.transcript_signals(F)['goal_spec'], len(ta.seen_temp_names(F)))")
+
+
 def nobody_opens_it(c):
     """Every hook goes through the copy: none opens the session's transcript by itself. route-external-adversary.sh
     does, on purpose: it only parses the lines that name the adversary."""
@@ -417,6 +423,7 @@ CASES = [
     ("19-every-reader", every_reader, "copy same ['tmp.AbCdEf1234'] 1 2 True"),
     ("24-output-with-no-blank", no_blank, "copy same"),
     ("25-no-hook-opens-the-transcript", nobody_opens_it, "raw=none"),
+    ("28-the-copy-vanishes-before-the-read", gone_in_between, "True 1"),
     ("26-subagent-transcript", subagent_file, "original same dirs=False"),
     ("27-out-of-time-on-the-first-read", slow_first_read, "deny time=True quick=True"),
     ("20-out-of-time-stops-the-command", slow("0.7"), "deny time=True quick=True"),
@@ -451,8 +458,9 @@ MUTATIONS = [
     ("long outputs lose the temp names", LIB, 'sorted(set(NAME.findall(t)))', "[]", ("19",)),
     ("questions lose their answers", LIB, '"content": _output(b.get("content"))}', '"content": ""}', ("19",)),
     ("thinking is kept", LIB, 'blocks.append({"type": t} if isinstance(b, dict) else b)', "blocks.append(b)", ("03",)),
-    ("half a name stays at the cut", LIB, 're.sub(r"\\S*$", "", t[:SHORT])', "t[:SHORT]", ("24",)),
+    ("half a name stays at the cut", LIB, 'head[:max(head.rfind(c) for c in " \\t\\r\\n") + 1]', "head", ("24",)),
     ("a hook opens it by itself", "hooks/precheck-checkpoint-overwrite.sh", "with open(spath,", "with open(tpath,", ("25",)),
+    ("a vanished copy is an empty session", "hooks/lib/terminal_actions.py", "        return open(transcript_path, \"r\"", "        raise\n        return open(transcript_path, \"r\"", ("28",)),
     ("the clock never rings", PRE, "_clock.start()", "pass", ("20",)),
     ("the clock lets it through", PRE, '"hookEventName": "PreToolUse", "permissionDecision": "deny",\n        "permissionDecisionReason": ta.OUT', '"hookEventName": "PreToolUse", "permissionDecision": "allow",\n        "permissionDecisionReason": ta.OUT', ("20",)),
 ]

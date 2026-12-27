@@ -230,6 +230,15 @@ def slim_path(transcript_path):
         return transcript_path
 
 
+def open_transcript(transcript_path):
+    """The transcript, or its reduced copy, open for reading. Another hook may be rebuilding the copy at
+    this moment: when it is gone, the transcript itself. An absent copy is never an empty session."""
+    try:
+        return open(slim_path(transcript_path), "r", encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return open(transcript_path, "r", encoding="utf-8", errors="replace")
+
+
 def seen_temp_names(transcript_path):
     """mktemp-shaped names that appeared after a `/` in the output of a Bash call of this session
     (not in a command the agent typed: typing a name proves nothing about who made it). Results
@@ -237,7 +246,7 @@ def seen_temp_names(transcript_path):
     counting it would let the second try of any denied delete pass. Unreadable transcript -> empty."""
     names, bash_ids = set(), set()
     try:
-        fh = open(slim_path(transcript_path), encoding="utf-8", errors="replace")
+        fh = open_transcript(transcript_path)
     except (OSError, TypeError):
         return names
     with fh:
@@ -1108,7 +1117,7 @@ def read_transcript_items(transcript_path, state=None):
     try:
         if not transcript_path or not os.path.isfile(transcript_path):
             return items
-        with open(slim_path(transcript_path), "r", encoding="utf-8", errors="replace") as fh:
+        with open_transcript(transcript_path) as fh:
             for line in fh:
                 line = line.strip()
                 if not line:
@@ -1912,7 +1921,7 @@ def background_work_in_flight(transcript_path, now=None):
     try:
         if not transcript_path or not os.path.isfile(transcript_path):
             return False
-        with open(slim_path(transcript_path), "r", encoding="utf-8", errors="replace") as fh:
+        with open_transcript(transcript_path) as fh:
             for line in fh:
                 try:
                     ev = json.loads(line)

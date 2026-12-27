@@ -133,7 +133,7 @@ if not isinstance(command, str) or not command.strip():
 cwd = data.get("cwd") or os.getcwd()
 
 # OUT OF TIME IS NOT A YES (0.77.1). A hook the harness cuts lets the command through, and this one was
-# cut twice in two days on a 90 MB transcript with the machine busy. So it stops the command itself a
+# cut 5 times in two days on a 90 MB transcript with the machine busy. So it stops the command itself a
 # few seconds before that, and says why. The transcript read so far is kept (lib/slim.py): the retry has
 # less to do. It starts before the first read of the transcript, which for a delete is the next line.
 # hooks.json gives this hook 30 s; both numbers go together.

@@ -2,8 +2,8 @@
 
 WHY (0.77.1). Every hook reads the whole transcript, and a transcript only grows: compacting does not
 shrink it. On one machine a session reached 90 MB, most of these hooks took 2 to 8 s each on it, and in
-two days their 10 s limit cut 104 of them. One of the hooks cut was the push precheck, and a hook that
-is cut lets the command through. The hooks use a small part of those 90 MB.
+two days their time limit cut 124 of them. Five of those were the push precheck, and a hook that is cut
+lets the command through. The hooks use a small part of those 90 MB.
 
   path(transcript) -> the file a hook should read: the reduced copy, or the transcript itself.
 
@@ -49,7 +49,8 @@ def _output(content):
             return t
         # Cut at a blank, never inside a word: half a path could pass for another (no blank, no head). The
         # mktemp-shaped names of the whole output stay (terminal_actions.seen_temp_names).
-        return re.sub(r"\S*$", "", t[:SHORT]) + "\n" + "\n".join("/" + n for n in sorted(set(NAME.findall(t))))
+        head = t[:SHORT]
+        return head[:max(head.rfind(c) for c in " \t\r\n") + 1] + "\n" + "\n".join("/" + n for n in sorted(set(NAME.findall(t))))
     if isinstance(content, str):
         return cut(content)
     if isinstance(content, list):
