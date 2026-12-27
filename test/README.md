@@ -1,6 +1,6 @@
 # test/
 
-**Twenty-four** mechanical suites (one per `*-branches.py` in this directory — keep this count in step when
+**Twenty-five** mechanical suites (one per `*-branches.py` in this directory — keep this count in step when
 you add one), plus `claim-surface-carriers.py` (a rule-carrier check, not a branch suite),
 `manifest-checks.py` (manifest and wiring checks), and one check by hand.
 
@@ -1416,6 +1416,14 @@ adversary returns a `break|hold`, and a `[COMPLETION-REVIEW: …]` is emitted.
 `python3 test/compact-state-branches.py` (and `--selftest`). Drives `hooks/save-before-compact.sh` with synthetic
 transcripts, reads the copy it leaves, and then runs `hooks/announce-checkpoint-name.sh` as Claude Code does after the
 compaction. Hermetic: per-case HOME, state directory and project. Not covered: that the agent reads the copy.
+
+## `slim-branches.py` — the reduced copy of a long transcript (0.77.1)
+
+`python3 test/slim-branches.py` (and `--selftest`). Runs every hook on a synthetic transcript and on its reduced copy and
+requires the same answer; then the ways the copy must not be believed (cut, rewritten, replaced, half written, lost,
+locked) and the clock that makes the push precheck stop a command it had no time to judge. To see any other suite use
+the copy, run it with `GOAL_SLIM_MIN=0`. Skipped on Windows, where no copy is made. Not covered: a real machine under
+load.
 
 ## `announce-checkpoint-branches.py` — the SessionStart name announcement
 

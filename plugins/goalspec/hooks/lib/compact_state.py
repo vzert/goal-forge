@@ -113,7 +113,7 @@ def collect(transcript, session_id, cwd):
         if mine and ta.spec_has_body(it.get("text")):
             spec, where = it["text"], it.get("path") or ""
     prompts, asked, answered, answers, calls, tasks = [], {}, set(), [], {}, {}
-    with open(transcript, encoding="utf-8", errors="replace") as fh:
+    with open(ta.slim_path(transcript), encoding="utf-8", errors="replace") as fh:
         for row in fh:
             try:
                 ev = json.loads(row)
@@ -135,6 +135,8 @@ def collect(transcript, session_id, cwd):
                 continue
             for t in _ended(ev) & set(tasks):
                 tasks[t][1] = False
+            if ev.get("type") != "user":
+                blocks = []  # an api-request-blob repeats the messages: each answer was listed twice
             result = ev.get("toolUseResult")
             result = result if isinstance(result, dict) else {}
             for b in blocks:

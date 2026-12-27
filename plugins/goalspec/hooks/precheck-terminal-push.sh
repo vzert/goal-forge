@@ -91,13 +91,23 @@ except Exception:
     sys.exit(0)  # fail-open: shared module unavailable -> allow, never block on our own defect
 
 
+def decided():
+    # The one that takes the lock prints; the clock then stays quiet, or has already answered.
+    lock = globals().get("_said")
+    if lock is not None and not lock.acquire(False):
+        import time
+        time.sleep(5)  # the clock is printing its deny and ends the process
+
+
 def allow(msg=None):
+    decided()
     if msg:
         print(json.dumps({"systemMessage": msg}))
     sys.exit(0)
 
 
 def deny(reason):
+    decided()
     print(json.dumps({
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
@@ -127,6 +137,32 @@ seen = ta.seen_temp_names(data.get("transcript_path")) if ta.DESTRUCTIVE_RE.sear
 is_term, kind, diffable = ta.is_terminal(command, cwd, seen)
 if not is_term:
     allow()
+
+# OUT OF TIME IS NOT A YES (0.77.1). A hook the harness cuts lets the command through, and this one was
+# cut twice in two days on a 90 MB transcript with the machine busy. So it stops the command itself a
+# few seconds before that, and says why. The transcript read so far is kept (lib/slim.py): the retry has
+# less to do. hooks.json gives this hook 30 s; both numbers go together.
+import threading
+_said = threading.Lock()
+
+
+def _out_of_time():
+    if not _said.acquire(False):
+        return  # the decision is already being printed
+    sys.stdout.write(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "deny",
+        "permissionDecisionReason": ta.OUT_OF_TIME.format(seconds=int(LIMIT))}}) + "\n")
+    sys.stdout.flush()
+    os._exit(0)
+
+
+try:
+    LIMIT = float(os.environ.get("GOAL_PRECHECK_SECONDS") or 24)
+except ValueError:
+    LIMIT = 24.0
+_clock = threading.Timer(LIMIT, _out_of_time)
+_clock.daemon = True
+_clock.start()
 
 if diffable:
     paths = ta.diff_paths_for(kind, command, cwd)

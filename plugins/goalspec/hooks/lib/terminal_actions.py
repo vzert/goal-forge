@@ -221,6 +221,15 @@ def is_temp_cleanup(command, seen=None):
 _SEEN_NAME_RE = re.compile(r"/([A-Za-z0-9_-]+\.[A-Za-z0-9_]{6,})(?=[/\s\"'`:;,)\]]|$)")
 
 
+def slim_path(transcript_path):
+    """The file to read in place of a long transcript: its reduced copy (slim.py), or the transcript."""
+    try:
+        import slim
+        return slim.path(transcript_path)
+    except Exception:
+        return transcript_path
+
+
 def seen_temp_names(transcript_path):
     """mktemp-shaped names that appeared after a `/` in the output of a Bash call of this session
     (not in a command the agent typed: typing a name proves nothing about who made it). Results
@@ -228,7 +237,7 @@ def seen_temp_names(transcript_path):
     counting it would let the second try of any denied delete pass. Unreadable transcript -> empty."""
     names, bash_ids = set(), set()
     try:
-        fh = open(transcript_path, encoding="utf-8", errors="replace")
+        fh = open(slim_path(transcript_path), encoding="utf-8", errors="replace")
     except (OSError, TypeError):
         return names
     with fh:
@@ -1099,7 +1108,7 @@ def read_transcript_items(transcript_path, state=None):
     try:
         if not transcript_path or not os.path.isfile(transcript_path):
             return items
-        with open(transcript_path, "r", encoding="utf-8", errors="replace") as fh:
+        with open(slim_path(transcript_path), "r", encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 line = line.strip()
                 if not line:
@@ -1752,6 +1761,14 @@ FILE_WAIVER_ALLOW = (
 # 0.57.0 — the waiver sentence of the precheck deny, kept here for the apostrophe reason above.
 # It names the checkpoint route because text written in the middle of a turn can be stored as a
 # narration paraphrase without the marker (file_waiver_line).
+# Deny text of the push precheck when it could not finish in time (0.77.1).
+OUT_OF_TIME = (
+    "goalspec terminal-action precheck: this looks like a push, merge, deploy or delete, and the transcript of this session "
+    "could not be read in {seconds} s, so whether it was reviewed is not known. Nothing is wrong with the command. Run it "
+    "again in a moment: what was read is kept, and the next try has less to read. If it happens again, the machine is very "
+    "busy or the transcript is very long: tell the human."
+)
+
 # Deny text for a waiver over a break the human has not answered (break_unanswered).
 WAIVER_UNANSWERED = (
     "goalspec terminal-action precheck: a waiver is written, but the last adversary verdict on record is a break and the "
@@ -1895,7 +1912,7 @@ def background_work_in_flight(transcript_path, now=None):
     try:
         if not transcript_path or not os.path.isfile(transcript_path):
             return False
-        with open(transcript_path, "r", encoding="utf-8", errors="replace") as fh:
+        with open(slim_path(transcript_path), "r", encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 try:
                     ev = json.loads(line)
