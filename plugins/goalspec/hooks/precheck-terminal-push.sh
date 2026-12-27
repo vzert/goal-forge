@@ -48,7 +48,8 @@
 # rail for the rest of the session, and the deny text offered it as the retry recipe; a field
 # session got one merge denied, wrote a waiver in the same minute, and ran three more merges over
 # four hours with no adversary. The deny text now names the adversary as the way through and the
-# waiver as a user-authorized exception for this one command.
+# waiver as a user-authorized exception for this one command. Since 0.77.0, over a break, it also
+# needs a word of the human after that break (terminal_actions.break_unanswered).
 #
 # Fail-open, same contract as every other hook in this plugin: a missing/unparseable hook_input, a
 # missing python interpreter, an import error on the shared module, or ANY internal exception
@@ -138,9 +139,13 @@ sig = ta.transcript_signals(transcript_path)
 if not sig["goal_spec"] and not sig.get("goalspec_entered"):
     allow()  # precondition: only enforce inside a goalspec-tracked session (spec written, or the method entered)
 
-if ta.waiver_covers_command(sig.get("items") or [], command, data.get("tool_use_id")):
-    allow("goalspec terminal-push precheck: proceeding on a [GOAL-CLOSE-WAIVED ...] written "
-          "in this turn after the last terminal command. It covers this one command only; the next "
+# 0.77.0: over a break, a waiver needs the word of the human after it (terminal_actions.break_unanswered).
+tw = ta.text_waiver_line(sig.get("items") or [], command, data.get("tool_use_id"))
+if tw:
+    if ta.break_unanswered(sig.get("items") or []):
+        deny(ta.WAIVER_UNANSWERED.format(path=ta.checkpoint_name_for(data.get("session_id"))))
+    allow("goalspec terminal-push precheck: proceeding on a waiver written "
+          "in this turn after the last terminal command: " + tw + " It covers this one command only; the next "
           "terminal command needs an adversary hold or a new waiver.")
 
 # 0.57.0 (p-83e65d6b6f): the same waiver, written with a Write/Edit into this session checkpoint
@@ -148,6 +153,8 @@ if ta.waiver_covers_command(sig.get("items") or [], command, data.get("tool_use_
 sid = data.get("session_id")
 fw = ta.file_waiver_line(sig.get("items") or [], command, data.get("tool_use_id"), sid, cwd)
 if fw:
+    if ta.break_unanswered(sig.get("items") or []):
+        deny(ta.WAIVER_UNANSWERED.format(path=ta.checkpoint_name_for(sid)))
     allow(ta.FILE_WAIVER_ALLOW.format(line=fw, path=ta.checkpoint_name_for(sid)))
 
 verdict = sig["verdict"]

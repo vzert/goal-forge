@@ -68,7 +68,7 @@ On close emit exactly one, as visible text, alone on its line, undecorated (`ste
 
 - `[COMPLETION-REVIEW: adversary <details>]` — the normal close. The latest verdict is `hold`, quoted in **your** visible text.
 - `[COMPLETION-REVIEW: none reason=<≥20 chars>]` — only when no round could run, or the human chose **Stop**.
-- `[GOAL-CLOSE-WAIVED reason=<≥20 chars>]` — closing over a `break` you judged, on evidence, not actionable.
+- `[GOAL-CLOSE-WAIVED reason=<≥20 chars>]` — an accepted `break`: every finding left is checked, and before a terminal action the human accepted it (`steps/close.md`).
 
 Quote the adversary's `[ADVERSARY-MODEL: …]` and `[ADVERSARY-VERDICT: …]` lines verbatim the moment they arrive. Before a push, merge or deploy, also append the subagent's verdict line to the checkpoint with `Edit`.
 

@@ -810,6 +810,24 @@ def read_transcript_text(transcript_path):
     return "\n".join(it["text"] for it in read_transcript_items(transcript_path) if it["kind"] == "text")
 
 
+# A user event with no `origin` that no person wrote: a teammate's or another session's message (541 seen
+# in 35 days on one machine), an interruption mark. A slash command counts only when the event says a person
+# typed it and it carries words: a `/compact <instructions>` sent by a script or another agent has no
+# `origin` (the first "word" after 37 of 581 real breaks).
+_NOT_TYPED = ("Another Claude session sent a message", "<teammate-message", "[Request interrupted")
+_COMMAND_TAG = re.compile(r"\s*<command-(name|message)>")
+_COMMAND_WORDS = re.compile(r"<command-args>\s*[^\s<]")
+
+
+def _typed_by_human(ev, texts):
+    origin = ev.get("origin")
+    if ev.get("isCompactSummary") or isinstance(origin, dict) and origin.get("kind") not in (None, "human"):
+        return False
+    typed = isinstance(origin, dict) and origin.get("kind") == "human"
+    return any(t.strip() and not t.lstrip().startswith(_NOT_TYPED)
+               and (not _COMMAND_TAG.match(t) or typed and bool(_COMMAND_WORDS.search(t))) for t in texts)
+
+
 def _collect_event(ev, items, state=None):
     """Append the items one transcript event contributes (see read_transcript_items). `state`
     carries, across events, the tool_use ids of goal-adversary spawns and their agent ids, so a
@@ -846,6 +864,11 @@ def _collect_event(ev, items, state=None):
             rv = _relayed_verdict_item(prompt, ev.get("timestamp"))
             if rv:
                 items.append(rv)
+        # 0.77.0: what the human types while the agent works comes as this attachment, not as a user
+        # event. Only break_unanswered reads it: it does not open a turn (see last_wake_index).
+        aorigin = att.get("origin") if isinstance(att, dict) else None
+        if isinstance(aorigin, dict) and aorigin.get("kind") == "human" and att.get("type") == "queued_command" and prompt:
+            items.append({"kind": "queued_prompt", "timestamp": ev.get("timestamp"), "text": ""})
         return
     if ev.get("type") == "user":
         # 0.46.8 (p-1f14f32fb1): the same hand-back, delivered while the session is idle, is a user
@@ -872,10 +895,15 @@ def _collect_event(ev, items, state=None):
             elif isinstance(blk, dict) and blk.get("type") == "tool_result":
                 # 0.60.0: an AskUserQuestion counts for the ratify brake only once answered.
                 state.setdefault("answered_tool_uses", set()).add(blk.get("tool_use_id"))
+                # 0.77.0: the answer where it arrived, not where the question was asked: a break can land
+                # while a question is open. Only break_unanswered reads it.
+                if blk.get("tool_use_id") in state.get("asks", ()):
+                    items.append({"kind": "human_answer", "timestamp": ev.get("timestamp"), "text": ""})
                 # 0.68.2 (issue #1): an ExitPlanMode counts only with the harness approval text.
                 if blk.get("tool_use_id") in state.get("plan_exits", ()) \
                         and PLAN_APPROVED_RE.match(_tool_result_text(blk.get("content"))):
                     state.setdefault("approved_plans", set()).add(blk.get("tool_use_id"))
+                    items.append({"kind": "human_answer", "timestamp": ev.get("timestamp"), "text": ""})
             if isinstance(blk, dict) and blk.get("type") == "tool_result" \
                     and blk.get("tool_use_id") in state["adversary_spawns"]:
                 rtext = _tool_result_text(blk.get("content"))
@@ -907,11 +935,14 @@ def _collect_event(ev, items, state=None):
         if entry:
             items.append({"kind": "goalspec_entry", "timestamp": ev.get("timestamp"), "text": "",
                           "skill": "interview" if "interview" in entry.group(0) else "goalspec"})
+            items[-1]["human"] = _typed_by_human(ev, utexts)
         elif utexts and not ev.get("isMeta") and not all(
                 u.lstrip().startswith(HARNESS_TEXT_PREFIXES) for u in utexts):
             # A real user prompt (not a tool_result, not a harness-injected meta
             # message): the turn boundary waiver_covers_command() scopes to.
+            # "human": whether a person wrote it (_typed_by_human). Only break_unanswered asks (0.77.0).
             items.append({"kind": "user_prompt", "timestamp": ev.get("timestamp"), "text": ""})
+            items[-1]["human"] = _typed_by_human(ev, utexts)
             items.append({"kind": "wake", "timestamp": ev.get("timestamp"), "text": ""})
         elif utexts and isinstance(ev.get("origin"), dict):
             # 0.68.6 (#10489): something else that starts a new turn of the model — a background
@@ -955,6 +986,7 @@ def _collect_event(ev, items, state=None):
         elif blk.get("type") == "tool_use" and blk.get("name") == "AskUserQuestion":
             # 0.60.0: a modal raised to the human (ratify_brake_armed). read_transcript_items
             # keeps it only once its result has arrived and is not an error.
+            state.setdefault("asks", set()).add(blk.get("id"))
             items.append({"kind": "ask", "timestamp": ts, "text": "", "id": blk.get("id")})
         elif blk.get("type") == "tool_use" and blk.get("name") == "ExitPlanMode":
             # 0.68.2 (issue #1): in plan mode the human approves the plan through ExitPlanMode, which
@@ -1475,9 +1507,50 @@ def waiver_covers_command(items, command, tool_use_id=None):
 
     The Stop gate's waiver (has_waiver, below) is a DIFFERENT contract — close the goal over a
     residual break — and stays transcript-wide. Do not route it through this."""
+    return text_waiver_line(items, command, tool_use_id) is not None
+
+
+def text_waiver_line(items, command, tool_use_id=None):
+    """The waiver waiver_covers_command() honors, as written, or None: the precheck shows it."""
     seq, start = _waiver_window(items, command, tool_use_id)
-    return any(it["kind"] == "text" and re.search(WAIVER_RE, it["text"], re.I)
-               for it in seq[start:])
+    found = [m.group(0) for it in seq[start:] if it["kind"] == "text" for m in re.finditer(WAIVER_RE, it["text"], re.I)]
+    return found[-1] if found else None
+
+
+def break_unanswered(items):
+    """0.77.0 -- True when the verdict on record is a break and, since that break arrived, an interactive
+    session has had no word from the human: no typed prompt, no message typed while the agent worked,
+    no answered question, no approved plan. A waiver then claims an authorization nobody gave.
+
+    Measured over 35 days on one machine (56 waivers in 33 sessions, nearly all naming the human):
+    each of the 8 that let a command through over a break had the human's word after it, so
+    asking for it denies none of them. It checks that the human spoke, never what they said. A break
+    quoted again, an older one included, is not a new break, until a hold. A completion-review does not
+    clear it: the agent writes that marker. Text that another program types into the terminal looks
+    like the human's. An entrypoint that is not interactive (or not known) is not held."""
+    ep = next((it.get("value") for it in items if it["kind"] == "entrypoint"), None)
+    if ep not in RATIFY_ENTRYPOINTS:
+        return False
+    since, seen = None, set()
+    for i, it in enumerate(items):
+        if it["kind"] == "relayed_verdict":
+            word, now = it.get("verdict"), it.get("line")
+        elif it["kind"] == "text":
+            ms = list(re.finditer(VERDICT_RE, it["text"], re.I))
+            if not ms:
+                continue
+            word, now = ms[-1].group(1).lower(), ms[-1].group(0)
+        else:
+            continue
+        now = re.sub(r"\s+", " ", now or "").lower()
+        if word != "break":
+            since, seen = None, set()
+        elif now not in seen:
+            since = i
+            seen.add(now)
+    return since is not None and not any(
+        it["kind"] in ("human_answer", "queued_prompt") 
+        or it["kind"] in ("user_prompt", "goalspec_entry") and it.get("human", it["kind"] == "user_prompt") for it in items[since + 1:])
 
 
 def _waiver_window(items, command, tool_use_id):
@@ -1679,9 +1752,20 @@ FILE_WAIVER_ALLOW = (
 # 0.57.0 — the waiver sentence of the precheck deny, kept here for the apostrophe reason above.
 # It names the checkpoint route because text written in the middle of a turn can be stored as a
 # narration paraphrase without the marker (file_waiver_line).
+# Deny text for a waiver over a break the human has not answered (break_unanswered).
+WAIVER_UNANSWERED = (
+    "goalspec terminal-action precheck: a waiver is written, but the last adversary verdict on record is a break and the "
+    "human has not said anything since it arrived. Accepting a break before a push, merge, deploy or delete is their "
+    "decision. First check every BLOCKING finding of that verdict: one that nobody checked allows no waiver. Then raise an "
+    "AskUserQuestion with the verdict as it is and each finding with its state (false; fixed; fixed and not reviewed again; "
+    "true and left as it is), its evidence and, for one left as it is, who it affects. If they accept, put a new waiver, worded differently, in {path} with the Edit tool and retry the command in a later message. "
+    "Do not ask for a skip of the review: ask about these findings."
+)
+
 WAIVER_DENY_NOTE = (
     " The waiver is not the default way past this: use [GOAL-CLOSE-WAIVED reason=<>=20 chars>] "
-    "only when the user explicitly authorized skipping the adversary for this command, and it "
+    "only in two cases: the user explicitly authorized running this command with no review, or the last verdict is a break "
+    "whose every BLOCKING finding was checked and the user accepted what is left (steps/close.md, Waiver). It "
     "covers this one command in this turn, not the rest of the session. Put that line in {path} "
     "with the Edit tool (append it; a Write replaces the whole file), worded differently from any "
     "earlier waiver, then retry the command in a later message: a tool call is stored as written, "
