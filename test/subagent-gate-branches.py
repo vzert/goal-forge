@@ -705,7 +705,9 @@ def own_edit(c, clone):
     p = os.path.join(clone, "work.py")
     with open(p, "w") as fh:
         fh.write("x = 'edited'\n")
+    n = c.n  # transcript() numbers its calls with the same counter that names the running agent
     c.transcript(("Edit", {"file_path": p, "old_string": "a", "new_string": "b"}), ago=-2)
+    c.n = n
 
 
 def c61(c):  # named beside the session's checkpoint: run from the clone
@@ -756,10 +758,13 @@ def c69(c):  # a later round that does not name it: that hold is not of the clon
     return c.partner(cwd=clone)
 
 
-def c70(c):  # a repository at Claude Code's config directory: every prompt names a transcript in it
-    cfg = make_repo(c.env["CLAUDE_CONFIG_DIR"], "x = 'cfg'\n")
-    cloned(c, "Review {repo}/work.py. Transcript: " + os.path.join(cfg, "work.py"))
-    return c.partner(cwd=cfg)
+def c70(c):  # a repository that holds Claude Code's config directory, or sits in it: every prompt names a
+    # transcript there
+    home = make_repo(os.path.join(c.tmp, "dot"), "x = 'home'\n")
+    c.env["CLAUDE_CONFIG_DIR"] = os.path.join(home, ".claude")
+    plugin = make_repo(os.path.join(home, ".claude", "plugins", "p"), "x = 'plugin'\n")
+    cloned(c, "Review {repo}/work.py. Transcript: %s/work.py, %s/work.py" % (home, plugin))
+    return c.partner(cwd=home) + "," + c.partner(cwd=plugin)
 
 
 def c71(c):  # `record` killed while it hashes the clone: the session's own hold is already written
@@ -776,6 +781,13 @@ def c71(c):  # `record` killed while it hashes the clone: the session's own hold
     clone = cloned(c, during=cut)
     c.env["PATH"] = path
     return c.partner() + "," + c.partner(cwd=clone)
+
+
+def c72(c):  # the same agent, resumed after its hold, comes back with a break
+    clone = cloned(c)
+    c.n -= 1
+    c.subagent(B, stop=True)
+    return c.partner(cwd=clone)
 
 
 CASES = [
@@ -848,8 +860,9 @@ CASES = [
     ("67-own-repo-changes-clone-review-runs", c67, "run,block"),
     ("68-break-on-clone-blocks", c68, "block"),
     ("69-later-round-not-naming-it-blocks", c69, "block"),
-    ("70-config-dir-repo-not-recorded-blocks", c70, "block"),
+    ("70-config-dir-repo-not-recorded-blocks", c70, "block,block"),
     ("71-cut-on-the-clone-keeps-own-hold", c71, "run,run"),
+    ("72-resumed-agent-breaks-clone-blocks", c72, "block"),
 ]
 
 MUTATIONS = [
@@ -921,6 +934,7 @@ MUTATIONS = [
     ("clone counts as an own tree", WATCH_REL, '= "$MINE" ]; then', '= "$MINE" ] && false; then'),
     ("clone lost at stop", WATCH_REL, "ALSO=$(grep '^also ' \"$SNAP\" 2>/dev/null || true)", 'ALSO=""'),
     ("config dir recorded", WATCH_REL, '        case "$CFG/" in "$_real"/*) continue ;; esac\n', ""),
+    ("repo inside config dir recorded", WATCH_REL, '        [ -n "$CFG" ] && case "$_real/" in "$CFG"/*) continue ;; esac\n', ""),
     ("clone moved during round ignored", GATE_REL, '        if f.get("moved"):', "        if False:"),
     ("clone judged on the own trees", GATE_REL, '                      {here: f.get("held")}, snap)', '                      last.get("trees") or {}, snap)'),
     ("clone hashed before the own record", GATE_REL, "    trees = {r: content_hash(r, store) for r in roots}\n",

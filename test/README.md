@@ -1135,11 +1135,11 @@ catches it: one after another, 47 mutations by 60 cases passed the 30-minute cap
 `temp-leak-check.py` on macOS CI (run 40008934280); now about 4 minutes on a Mac. Checked with a
 no-op mutation, which still comes out NOT CAUGHT.
 
-Since 0.77.2, 71 cases and 55 mutations: the prompt names a clone (61-71), each round through the real rail
+Since 0.77.2, 72 cases and 56 mutations: the prompt names a clone (61-72), each round through the real rail
 (`spawn`, `start`, `stop`, `record`). 61, 62, 67 and 71 fail with 0.77.1's two files; the rest are controls: the
 hold covers that clone's content only (64, 65), a break or a later round that does not name it gives no hold (68,
-69), a repository only cited does not touch the session's review (63, 66), and a repository at Claude Code's
-config directory is not recorded (70).
+69, 72), a repository only cited does not touch the session's review (63, 66), and a repository that holds Claude
+Code's config directory, or sits in it, is not recorded (70).
 
 
 ## `partner-scope-branches.py` — what the external partner can read (0.74.0, 0.75.0)
