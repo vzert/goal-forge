@@ -31,6 +31,11 @@ Since 0.67.0 a change counts only when this session (or one of its subagents) ma
 the hold, read from its own transcript (own_changes below); a change no tool call of the session
 made is another writer's, and the partner runs. With no transcript found, every change counts.
 
+ANOTHER REPOSITORY the prompt named (0.77.2, a clone in a scratch directory) is kept apart from those
+trees, on a line of its own: {"agent": ..., "foreign": {root: {"held": hash, ...}}}. It is judged only when
+the partner is run from it, on its content alone, and it never blocks or moves a review of the session's
+repository: a repository cited in passing is not what the hold is of.
+
 Declared limits: a round with no `start` record (the plugin installed mid-round) is judged on its
 stop hash alone; content git cannot add (a file this user cannot read) gives no hash, and then the
 gate lets the partner run rather than block for good; a nested repository or submodule is one entry
@@ -164,6 +169,16 @@ def _roots_of(snap, agent_id, cwd):
     return roots
 
 
+def _foreign_of(snap, agent_id):
+    """The other repositories the prompt named (the `also` lines of the same snapshot)."""
+    akey = _akey(agent_id)
+    fp = os.path.join(snap, akey + ".fp") if akey else ""
+    if not (fp and os.path.isfile(fp)):
+        return []
+    with open(fp, encoding="utf-8", errors="replace") as fh:
+        return [l[5:].rstrip("\n") for l in fh if l.startswith("also ")]
+
+
 def _akey(agent_id):
     return re.sub(r"[^A-Za-z0-9_.-]", "_", str(agent_id or ""))[:120]
 
@@ -176,8 +191,16 @@ def start(snap, agent_key, roots):
     # The time first: own_changes() reads the session's writes at or after it, and a write made
     # while the hashes are computed must not fall before it.
     ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    with open(os.path.join(snap, agent_key + ".gate-start"), "w", encoding="utf-8") as fh:
-        json.dump({"ts": ts, "trees": {r: content_hash(r, _store(snap)) for r in roots if r}}, fh)
+    also = [r[5:] for r in roots if r.startswith("also ")]
+    rec = {"ts": ts, "trees": {r: content_hash(r, _store(snap)) for r in roots if r and not r.startswith("also ")}}
+    path = os.path.join(snap, agent_key + ".gate-start")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(rec, fh)
+    if also:  # after the session's own trees are on disk: a slow clone must not cost them the record
+        rec["foreign"] = {r: content_hash(r, _store(snap)) for r in also}
+        with open(path + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump(rec, fh)
+        os.replace(path + ".tmp", path)
 
 
 def record(session_id, agent_id, verdict, cwd):
@@ -196,6 +219,13 @@ def record(session_id, agent_id, verdict, cwd):
     with open(os.path.join(snap, ROUNDS), "a", encoding="utf-8") as fh:
         fh.write(json.dumps({"ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                              "agent": str(agent_id or ""), "verdict": verdict, "pending": True}) + "\n")
+    also = _foreign_of(snap, agent_id) if verdict == "hold" else []
+
+    def foreign(trees):
+        with open(os.path.join(snap, ROUNDS), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"agent": str(agent_id or ""), "foreign": trees}) + "\n")
+    if also:  # the same, for them: a record cut before their hashes leaves a hold of unknown content
+        foreign({r: {"held": None} for r in also})
     roots = _roots_of(snap, agent_id, cwd)
     store = _store(snap)
     trees = {r: content_hash(r, store) for r in roots}
@@ -215,6 +245,7 @@ def record(session_id, agent_id, verdict, cwd):
     # during that round cannot be attributed, and it stays hold-moved.
     began = began if isinstance(began, dict) else {}
     began_ts = began.get("ts") if isinstance(began.get("trees"), dict) else None
+    began_foreign = began.get("foreign") if isinstance(began.get("foreign"), dict) else {}
     began = began["trees"] if isinstance(began.get("trees"), dict) else began
     moved = [r for r, h in sorted(trees.items()) if r in began and began[r] != h]
     by_other = []
@@ -228,6 +259,14 @@ def record(session_id, agent_id, verdict, cwd):
         rec["moved_by_other"] = by_other
     with open(os.path.join(snap, ROUNDS), "a", encoding="utf-8") as fh:
         fh.write(json.dumps(rec) + "\n")
+    if also:
+        held = {}
+        for r in also:
+            held[r] = {"held": content_hash(r, store)}
+            if r in began_foreign and began_foreign[r] != held[r]["held"]:
+                other = moved_by_other(session_id, began_ts, {r: (began_foreign[r], held[r]["held"])}, store)
+                held[r]["moved_by_other" if other else "moved"] = other or True
+        foreign(held)
 
 
 def moved_by_other(session_id, since, hashes, store=None):
@@ -260,7 +299,7 @@ def gate(session_id, cwd):
     snap = run_dir.ensure(session_id, HOOK, here)
     if not snap:
         return True, "this session's state directory cannot be used"
-    rounds = []
+    rounds, foreign = [], {}
     path = os.path.join(snap, ROUNDS)
     if os.path.isfile(path):
         with open(path, encoding="utf-8", errors="replace") as fh:
@@ -268,6 +307,9 @@ def gate(session_id, cwd):
                 try:
                     r = json.loads(line)
                 except ValueError:
+                    continue
+                if isinstance(r, dict) and isinstance(r.get("foreign"), dict):
+                    foreign[r.get("agent")] = r["foreign"]
                     continue
                 if not (isinstance(r, dict) and r.get("verdict") in ("hold", "break", "hold-moved")):
                     continue
@@ -289,10 +331,17 @@ def gate(session_id, cwd):
     if streak >= 2:
         return True, "the subagent broke %d rounds in a row (SKILL.md step 6: switch backend)" % streak
     last = rounds[-1]
+    moved = ("the content changed while the last goal-adversary subagent round (%s) was running, so its "
+             "hold covers content that is gone. Run the subagent again on the current tree." % last["ts"])
+    f = foreign.get(last.get("agent"), {}).get(here)
+    if isinstance(f, dict) and last["verdict"] != "break" and here not in (last.get("trees") or {}):
+        # Another repository the prompt named: its own content decides, not the session repository's.
+        if f.get("moved"):
+            return False, moved
+        return _judge(session_id, {"ts": last["ts"], "moved_by_other": f.get("moved_by_other")},
+                      {here: f.get("held")}, snap)
     if last["verdict"] == "hold-moved":
-        return False, ("the content changed while the last goal-adversary subagent round (%s) was "
-                       "running, so its hold covers content that is gone. Run the subagent again on the "
-                       "current tree." % last["ts"])
+        return False, moved
     if last["verdict"] == "break":
         return False, ("the last goal-adversary subagent round (%s) broke. Fix what it found and run "
                        "the subagent again; the external partner reviews the tree it held." % last["ts"])
@@ -353,7 +402,7 @@ def _not_here(ts, here, trees):
                 "subagent with a path in %s in its prompt." % (ts, named, here, here))
     return ("the subagent's last hold (%s) measured %s, not this repository (%s). If the review is of "
             "that tree, run this hook from it (cd there first); if it is of this repository, run the "
-            "subagent with a path in it in its prompt." % (ts, named, here))
+            "subagent with an absolute path in it in its prompt." % (ts, named, here))
 
 
 def _judge(session_id, last, trees, snap):

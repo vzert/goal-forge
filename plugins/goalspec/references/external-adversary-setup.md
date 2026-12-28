@@ -42,7 +42,11 @@ is installed (0.68.4: a session keeps the version it started with; on that serve
 rounds came from sessions still on 0.66.1 or 0.67.0). When the subagent held a worktree of the
 repository the hook runs from, or a repository nested in it, and not that repository, the partner
 reviews the held tree and the hook says so (0.68.4: 14 refusals there named such a tree); the
-round cap still reads the config of the project the hook was run from, and counts its rounds there. "Content" is everything git would add, ignored files left out. Three changes do not
+round cap still reads the config of the project the hook was run from, and counts its rounds there. A clone or
+another repository is reviewed when the subagent's prompt named an absolute path in it and the hook is run
+from it (0.77.2; up to 3 per round, never one that holds Claude Code's config directory or is inside it). Its
+own content decides, and a change in it never blocks a review of the session's repository. The session itself
+must be in a git repository. "Content" is everything git would add, ignored files left out. Three changes do not
 count: a commit of the held content, this session's `.goalspec/` files, and (0.67.0) a change that
 no tool call of this session or its subagents made after the hold. Every other change counts,
 `memory/` included, because a tracked memory directory is where an unconfirmed conclusion lands.

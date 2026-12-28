@@ -6,6 +6,20 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.77.2] - 2026-12-27
+
+### Fixed
+
+- **The external partner can review a clone, or another repository** (p-da69e62af2). When the work was in a
+  repository other than the session's, the goal-adversary's hold was recorded for the session's repository, and
+  `external-adversary.sh` answered `NOT RUN` from the clone even when the prompt named only its path. Now
+  the trees of up to 3 other repositories named by absolute path in the subagent's prompt are recorded too. Run
+  the hook from the clone.
+  - They are kept apart: a repository that the prompt only cites can change, during the round or after it,
+    without blocking a review of the session's repository.
+  - Not covered: a session started outside any git repository, and a report of what the reviewer writes in the
+    other repository.
+
 ## [0.77.1] - 2026-12-27
 
 ### Fixed

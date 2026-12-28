@@ -60,7 +60,15 @@
 # recorded in this session's run directory. The next `start` takes that record and deletes it, and
 # writes the roots into the snapshot so `stop` measures the same trees. No such path, no record, and
 # the hook measures the cwd's repository exactly as before.
-# Declared limits: a tree the prompt does not name is not measured; two adversaries spawned in one
+# ANOTHER REPOSITORY (0.77.2, p-da69e62af2). A clone, or any other repository the prompt names, was
+# dropped here, so the hold named the session's repository and the external partner refused to run from
+# the clone, whatever the prompt said (3 of 3 tries in one session, 2026-12-24). Up to 3 such trees are now
+# recorded on `also` lines, for the gate only (hooks/lib/subagent_gate.py): they are never added to the
+# trees whose writes this rail reports, and the session's repository is measured as before. Left out: a
+# tree that holds Claude Code's config directory or is inside it, since the prompt always names a
+# transcript there and it changes during every round.
+# Declared limits: a tree the prompt does not name is not measured; a write by the adversary in another
+# repository is not reported; two adversaries spawned in one
 # message share one record (the second spawn's), so the first may be measured on the wrong tree;
 # and a write by another writer inside a measured tree looks like the adversary's unless another
 # session's transcript records its whole change (0.65.0, p-2bf372e6e3: see WHO WROTE IT below).
@@ -184,12 +192,29 @@ if [ "$MODE" = "spawn" ]; then
   MINE=$(_gs_common "$REPO_ROOT")
   NAMED=$(printf '%s\n' "$FIELDS" | sed -n '2,$p')
   ROOTS=""
+  ALSO=""
+  ALSO_N=0
+  CFG=$(cd "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}" 2>/dev/null && pwd -P)
   if [ -n "$MINE" ]; then
     while IFS= read -r _p; do
       [ -n "$_p" ] && [ -d "$_p" ] || continue
       _top=$(git -C "$_p" rev-parse --show-toplevel 2>/dev/null) || continue
       [ -n "$_top" ] || continue
-      [ "$(_gs_common "$_top")" = "$MINE" ] || continue
+      if [ "$(_gs_common "$_top")" != "$MINE" ]; then
+        [ "$ALSO_N" -lt 3 ] || continue
+        _real=$(cd "$_top" 2>/dev/null && pwd -P) || continue
+        case "$CFG/" in "$_real"/*) continue ;; esac
+        [ -n "$CFG" ] && case "$_real/" in "$CFG"/*) continue ;; esac
+        case "
+$ALSO
+" in *"
+also $_top
+"*) continue ;; esac
+        ALSO="${ALSO:+$ALSO
+}also $_top"
+        ALSO_N=$((ALSO_N + 1))
+        continue
+      fi
       case "
 $ROOTS
 " in *"
@@ -201,8 +226,8 @@ $_top
 $NAMED
 EOF_PATHS
   fi
-  if [ -n "$ROOTS" ]; then
-    printf '%s\n' "$ROOTS" > "$TARGETS.tmp" 2>/dev/null && mv -f "$TARGETS.tmp" "$TARGETS" 2>/dev/null
+  if [ -n "$ROOTS$ALSO" ]; then
+    printf '%s\n' "$ROOTS" "$ALSO" | grep . > "$TARGETS.tmp" 2>/dev/null && mv -f "$TARGETS.tmp" "$TARGETS" 2>/dev/null
   else
     rm -f "$TARGETS" 2>/dev/null
   fi
@@ -312,7 +337,7 @@ fingerprint_tree() {
   done
 }
 
-# Every tree in $ROOTS, each under a `root` line.
+# Every tree in $ROOTS, each under a `root` line; then the `also` lines, names only.
 fingerprint() {
   while IFS= read -r _root; do
     [ -n "$_root" ] || continue
@@ -321,13 +346,16 @@ fingerprint() {
   done <<EOF_ROOTS
 $ROOTS
 EOF_ROOTS
+  [ -z "$ALSO" ] || printf '%s\n' "$ALSO"
 }
 
 if [ "$MODE" = "start" ]; then
   # Take the record a spawn left, once; without one, the cwd's repository.
   ROOTS=""
+  ALSO=""
   if [ -f "$TARGETS" ]; then
-    ROOTS=$(cat "$TARGETS" 2>/dev/null || true)
+    ROOTS=$(grep -v '^also ' "$TARGETS" 2>/dev/null || true)
+    ALSO=$(grep '^also ' "$TARGETS" 2>/dev/null || true)
     rm -f "$TARGETS" 2>/dev/null
   fi
   [ -n "$ROOTS" ] || ROOTS=$REPO_ROOT
@@ -337,7 +365,7 @@ if [ "$MODE" = "start" ]; then
   # the round. Fail-open: no library (a --compare copy without CLAUDE_PLUGIN_ROOT) means no record.
   GATE_PY="$(dirname "$0")/lib/subagent_gate.py"
   [ -f "$GATE_PY" ] || GATE_PY="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib/subagent_gate.py"
-  [ -f "$GATE_PY" ] && printf '%s\n' "$ROOTS" | "$PY" "$GATE_PY" start "$SNAP_DIR" "$AGENT_KEY" >/dev/null 2>&1 || true
+  [ -f "$GATE_PY" ] && printf '%s\n' "$ROOTS" "$ALSO" | "$PY" "$GATE_PY" start "$SNAP_DIR" "$AGENT_KEY" >/dev/null 2>&1 || true
   exit 0
 fi
 
@@ -349,6 +377,7 @@ fi
 # The trees the start measured, from its snapshot; a snapshot without them (0.63.1 or older) was the
 # cwd's repository.
 ROOTS=$(sed -n 's/^root //p' "$SNAP" 2>/dev/null || true)
+ALSO=$(grep '^also ' "$SNAP" 2>/dev/null || true)
 [ -n "$ROOTS" ] || ROOTS=$REPO_ROOT
 
 AFTER=$(fingerprint 2>/dev/null || true)
