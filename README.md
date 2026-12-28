@@ -595,6 +595,7 @@ goal-forge/
     hooks/check-usage-budget.sh           # opt-in, off by default: 5h/7d usage-ceiling nudge (Stop)
     hooks/enable-autoupdate.sh            # SessionStart: idempotently enables marketplace auto-update
     hooks/save-before-compact.sh          # PreCompact: copies what an open run holds from the transcript, and tells the summary where it is
+    hooks/lib/slim.py                     # a reduced copy of a long transcript, so the hooks do not read all of it each time
     hooks/lib/compact_state.py            # what that copy holds
     hooks/announce-checkpoint-name.sh     # SessionStart: names this session's checkpoint file; after a compaction, reminds the agent to reread it
     hooks/external-adversary.sh           # optional: route the adversary to a different model/CLI

@@ -79,7 +79,7 @@ PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || echo pyt
 # and a file with an accent was misread or rewritten (p-ee6150b00b). Force UTF-8 for every python.
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 
-RESULT=$(printf '%s' "$INPUT" | "$PY" -I -S -X utf8 -c '
+RESULT=$(printf '%s' "$INPUT" | LIBDIR="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib" "$PY" -I -S -X utf8 -c '
 import json, sys, os, re
 
 def silent():
@@ -130,7 +130,13 @@ owned_ids = {}
 ok_ids = set()
 saw_decompose = False
 try:
-    with open(tpath, "r", encoding="utf-8", errors="replace") as fh:
+    try:
+        sys.path.insert(0, os.environ.get("LIBDIR") or "")
+        import slim
+        spath = slim.path(tpath)  # the reduced copy of a long transcript
+    except Exception:
+        spath = tpath
+    with open(spath, "r", encoding="utf-8", errors="replace") as fh:
         for line in fh:
             line = line.strip()
             if not line:

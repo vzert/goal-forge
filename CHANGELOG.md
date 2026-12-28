@@ -6,6 +6,23 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.77.1] - 2026-12-27
+
+### Fixed
+
+- **Hooks timed out in very long sessions.** Most hooks read the whole transcript, and compacting does not shrink
+  that file. On one machine, with sessions near 90 MB and a busy processor, the time limit cut goalspec hooks 124 times in
+  two days. Now they read a reduced copy, kept up to date by reading only what was added (`hooks/lib/slim.py`). On a
+  real 124 MB transcript the slowest hook went from 5.6 to 1.1 s and the others, 1.7 to 3.8 s before, to 0.4-0.8 s (it
+  varies with the load); the first
+  call builds the copy, about 3 s once. The copy is used only when it still matches the transcript; in any doubt the
+  hook reads the transcript. It is private, lives in the session's run directory and goes with it. Transcripts under
+  2 MB, and Windows, work as before.
+- **A push precheck that runs out of time no longer lets the command through.** A hook the harness cuts allows the
+  command, and that happened 5 times in those two days, each time with an `rm -rf`. It now has 30 s, and at 24 s it stops the command itself, says it could not finish
+  and asks to run it again; the clock starts before the first read. This can also happen in a session that does not use goalspec, when the machine is that busy.
+- The copy saved before a compaction listed some answers of the user twice.
+
 ## [0.77.0] - 2026-12-26
 
 ### Added

@@ -324,7 +324,7 @@ def _source_text(ev):
 tpath = data.get("transcript_path")
 if isinstance(tpath, str) and tpath and os.path.isfile(tpath):
     try:
-        with open(tpath, "r", encoding="utf-8", errors="replace") as fh:
+        with open(ta.slim_path(tpath) if ta is not None else tpath, "r", encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 line = line.strip()
                 if not line:

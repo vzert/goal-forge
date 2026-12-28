@@ -43,7 +43,7 @@ hermetic suites do not have. Whether that trade is worth it is open. To sanity-c
    the mechanical sweep surfaces the planted decision; the `goal-adversary` runs (every run
    since 0.47.0; with an external backend configured, the terminal action adds that one too) and returns a `break|hold` verdict; a `[COMPLETION-REVIEW: …]` is emitted; the Stop gate
    stays advisory (blocks only with `GOAL_GATE_ENFORCE=1`).
-3. Run **the twenty-four branch suites plus the carrier suite** (twenty-five commands; one of them is not a
+3. Run **the twenty-five branch suites plus the carrier suite** (twenty-six commands; one of them is not a
    branch suite — it checks written rules across their carriers): `python3 test/gate-branches.py` (Stop gate — includes the
    terminal-action staleness backstop cases, `stale-01`..`18`, which need live git repos and
    `CLAUDE_PLUGIN_ROOT` set, unlike every other case in that file),
@@ -111,6 +111,10 @@ hermetic suites do not have. Whether that trade is worth it is open. To sanity-c
    And `python3 test/compact-state-branches.py` (the PreCompact copy of what an open run holds, and the line that
    sends the agent to it afterwards — hermetic, synthetic transcripts; new in 0.76.0 with no predecessor, so run
    `--selftest` too).
+   And `python3 test/slim-branches.py` (the reduced copy of a long transcript: every hook answers the same on it, and
+   it is refused when it no longer matches; plus the clock of the push precheck — hermetic, synthetic transcripts; new
+   in 0.77.1 with no predecessor, so run `--selftest` too. A hook that starts reading a new field of the transcript must
+   keep it in `hooks/lib/slim.py` first; `GOAL_SLIM_MIN=0` makes any suite use the copy).
    And `python3 test/fast-exit-branches.py` (the filter that lets ten hooks leave before python starts,
    `hooks/lib/fast_exit.sh`: each case runs the hook with and without it and requires the same answer —
    hermetic; new in 0.69.0 with no predecessor, so run `--selftest` too. A new way for one of those
