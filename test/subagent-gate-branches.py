@@ -845,7 +845,7 @@ def c77(c):  # the first round named a worktree, removed since: the resumed hold
 
 def c78(c):  # the clone is removed before the agent is resumed, and another is made at its path afterwards
     clone = cloned(c, report=B)
-    shutil.rmtree(clone)
+    os.rename(clone, clone + "-gone")  # not rmtree: git's object files are read-only on Windows
     resumed(c, clone)
     make_repo(clone, "x = 'another'\n")
     return c.partner(cwd=clone) + "," + c.partner()
