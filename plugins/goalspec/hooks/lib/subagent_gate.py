@@ -170,13 +170,16 @@ def _roots_of(snap, agent_id, cwd):
 
 
 def _foreign_of(snap, agent_id):
-    """The other repositories the prompt named (the `also` lines of the same snapshot)."""
+    """The other repositories the prompt named (the `also` lines of the same snapshot) that still exist: one
+    removed before a resumed round was not reviewed in it, and a hold with no content would let anything
+    made later at that path through."""
     akey = _akey(agent_id)
     fp = os.path.join(snap, akey + ".fp") if akey else ""
     if not (fp and os.path.isfile(fp)):
         return []
     with open(fp, encoding="utf-8", errors="replace") as fh:
-        return [l[5:].rstrip("\n") for l in fh if l.startswith("also ")]
+        named = [l[5:].rstrip("\n") for l in fh if l.startswith("also ")]
+    return [r for r in named if os.path.isdir(r)]
 
 
 def _akey(agent_id):

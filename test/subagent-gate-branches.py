@@ -843,6 +843,14 @@ def c77(c):  # the first round named a worktree, removed since: the resumed hold
     return first + "," + c.partner()
 
 
+def c78(c):  # the clone is removed before the agent is resumed, and another is made at its path afterwards
+    clone = cloned(c, report=B)
+    shutil.rmtree(clone)
+    resumed(c, clone)
+    make_repo(clone, "x = 'another'\n")
+    return c.partner(cwd=clone) + "," + c.partner()
+
+
 CASES = [
     ("01-no-subagent-round-blocks", c01, "block"),
     ("02-hold-same-tree-runs", c02, "run"),
@@ -921,6 +929,7 @@ CASES = [
     ("75-older-hold-on-clone-not-reused-blocks", c75, "block"),
     ("76-resumed-in-another-tree-runs-there", c76, "run"),
     ("77-resumed-after-worktree-removed", c77, "run,block"),
+    ("78-clone-gone-at-resume-not-held", c78, "block,run"),
 ]
 
 MUTATIONS = [
@@ -996,6 +1005,7 @@ MUTATIONS = [
     ("resumed agent forgets the clone", WATCH_REL, "  elif [ -f \"$SNAP\" ]; then", "  elif false; then"),
     ("resumed agent keeps the old root", WATCH_REL, "  elif [ -f \"$SNAP\" ]; then\n",
      "  elif [ -f \"$SNAP\" ]; then\n    ROOTS=$(sed -n 's/^root //p' \"$SNAP\" 2>/dev/null || true)\n"),
+    ("missing clone held", GATE_REL, "    return [r for r in named if os.path.isdir(r)]", "    return named"),
     ("cut clone record not told", GATE_REL, '        if f.get("cut"):', "        if False:"),
     ("older hold on a clone reused", GATE_REL, '                    foreign.pop(r.get("agent"), None)', "                    pass"),
     ("clone moved during round ignored", GATE_REL, '        if f.get("moved"):', "        if False:"),
