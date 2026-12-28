@@ -820,13 +820,27 @@ def c75(c):  # a resumed round that no longer knows of the clone: the first roun
     return c.partner(cwd=resumed(c, clone))
 
 
-def c76(c):  # the same for a worktree of the session's repository: broken, fixed, the agent resumed
-    wt = worktree(c, "wt", "x = 'wt'\n")
-    cloned(c, "Review " + wt + "/work.py", report=B)
+def c76(c):  # the prompt names no tree; the session moves to a worktree and resumes the agent there: that is
+    # the tree held, not the one of the first round
+    wt = worktree(c, "wt", "x = 1\n")
+    cloned(c, "Review the work in this directory", report=B)
     with open(os.path.join(wt, "work.py"), "w") as fh:
         fh.write("x = 'fixed'\n")
+    c.repo, main = wt, c.repo
     resumed(c, wt)
-    return c.partner(cwd=wt, show=True) + "," + c.partner(show=True)
+    c.repo = main
+    return c.partner(cwd=wt, show=True)
+
+
+def c77(c):  # the first round named a worktree, removed since: the resumed hold is of this repository, and an
+    # edit after it blocks
+    wt = worktree(c, "wt", "x = 'wt'\n")
+    cloned(c, "Review " + wt + "/work.py", report=B)
+    git(c.repo, "worktree", "remove", "--force", wt)
+    resumed(c, wt)
+    first = c.partner()
+    own_edit(c, c.repo)
+    return first + "," + c.partner()
 
 
 CASES = [
@@ -905,7 +919,8 @@ CASES = [
     ("73-resumed-after-break-on-clone-runs", c73, "run"),
     ("74-edit-after-resumed-hold-blocks", c74, "block"),
     ("75-older-hold-on-clone-not-reused-blocks", c75, "block"),
-    ("76-resumed-on-a-worktree-runs-there", c76, "run,run-in:x = 'fixed'"),
+    ("76-resumed-in-another-tree-runs-there", c76, "run"),
+    ("77-resumed-after-worktree-removed", c77, "run,block"),
 ]
 
 MUTATIONS = [
@@ -979,7 +994,8 @@ MUTATIONS = [
     ("config dir recorded", WATCH_REL, '        case "$CFG/" in "$_real"/*) continue ;; esac\n', ""),
     ("repo inside config dir recorded", WATCH_REL, '        [ -n "$CFG" ] && case "$_real/" in "$CFG"/*) continue ;; esac\n', ""),
     ("resumed agent forgets the clone", WATCH_REL, "  elif [ -f \"$SNAP\" ]; then", "  elif false; then"),
-    ("resumed agent forgets the worktree", WATCH_REL, "    ROOTS=$(sed -n 's/^root //p' \"$SNAP\" 2>/dev/null || true)\n", ""),
+    ("resumed agent keeps the old root", WATCH_REL, "  elif [ -f \"$SNAP\" ]; then\n",
+     "  elif [ -f \"$SNAP\" ]; then\n    ROOTS=$(sed -n 's/^root //p' \"$SNAP\" 2>/dev/null || true)\n"),
     ("cut clone record not told", GATE_REL, '        if f.get("cut"):', "        if False:"),
     ("older hold on a clone reused", GATE_REL, '                    foreign.pop(r.get("agent"), None)', "                    pass"),
     ("clone moved during round ignored", GATE_REL, '        if f.get("moved"):', "        if False:"),

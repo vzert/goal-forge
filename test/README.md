@@ -1135,12 +1135,14 @@ catches it: one after another, 47 mutations by 60 cases passed the 30-minute cap
 `temp-leak-check.py` on macOS CI (run 40008934280); now about 4 minutes on a Mac. Checked with a
 no-op mutation, which still comes out NOT CAUGHT.
 
-Since 0.77.2, 76 cases and 59 mutations: the prompt names a clone (61-75), each round through the real rail
-(`spawn`, `start`, `stop`, `record`). 61, 62, 67, 71, 73 and 76 fail with 0.77.1's two files; the rest are controls: the
+Since 0.77.2, 77 cases and 59 mutations: the prompt names a clone (61-75), each round through the real rail
+(`spawn`, `start`, `stop`, `record`). 61, 62, 67, 71 and 73 fail with 0.77.1's two files; the rest are controls: the
 hold covers that clone's content only (64, 65), a break or a later round that does not name it gives no hold (68,
 69, 72), a repository only cited does not touch the session's review (63, 66), and a repository that holds Claude
 Code's config directory, or sits in it, is not recorded (70). An agent resumed with a message keeps the clone it was
-given (73, 74) or the worktree (76), and a hold of an earlier round is never reused for a later one (75).
+given (73, 74), and a hold of an earlier round is never reused for a later one (75). The
+session's own trees are measured anew on a resume, as before: in the directory it is in now (76), also when the
+worktree of the first round is gone (77).
 
 
 ## `partner-scope-branches.py` — what the external partner can read (0.74.0, 0.75.0)

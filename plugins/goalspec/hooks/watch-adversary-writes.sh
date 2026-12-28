@@ -359,9 +359,9 @@ if [ "$MODE" = "start" ]; then
     rm -f "$TARGETS" 2>/dev/null
   elif [ -f "$SNAP" ]; then
     # The same agent, resumed with a message: SubagentStart fires again with no spawn before it. It goes
-    # on with the review its prompt named, so the trees of its last snapshot stay. (Until 0.77.2 a resumed
-    # round measured the cwd's repository, and a hold on a worktree became a hold on the main checkout.)
-    ROOTS=$(sed -n 's/^root //p' "$SNAP" 2>/dev/null || true)
+    # on with the review its prompt named, so the other repositories in its last snapshot stay. The `root`
+    # lines do not: they may be the cwd's repository of then, or a worktree removed since, and keeping them
+    # sent the partner to the wrong tree (adversary round, 0.77.2). As before, the cwd's repository is measured.
     ALSO=$(grep '^also ' "$SNAP" 2>/dev/null || true)
   fi
   [ -n "$ROOTS" ] || ROOTS=$REPO_ROOT
