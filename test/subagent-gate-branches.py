@@ -768,7 +768,8 @@ def c70(c):  # a repository that holds Claude Code's config directory, or sits i
     return c.partner(cwd=home) + "," + c.partner(cwd=plugin)
 
 
-def c71(c):  # `record` killed while it hashes the clone: the session's own hold is already written
+def c71(c):  # `record` killed while it hashes the clone: the session's own hold is already written, and the
+    # clone's review runs with the notice that its content is not known
     bindir = os.path.join(c.tmp, "cutbin")
     os.makedirs(bindir)
     with open(os.path.join(bindir, "git"), "w") as fh:
@@ -817,6 +818,15 @@ def c75(c):  # a resumed round that no longer knows of the clone: the first roun
     for fp in glob.glob(os.path.join(c.tmp, "state", "**", "*.fp"), recursive=True):
         os.remove(fp)
     return c.partner(cwd=resumed(c, clone))
+
+
+def c76(c):  # the same for a worktree of the session's repository: broken, fixed, the agent resumed
+    wt = worktree(c, "wt", "x = 'wt'\n")
+    cloned(c, "Review " + wt + "/work.py", report=B)
+    with open(os.path.join(wt, "work.py"), "w") as fh:
+        fh.write("x = 'fixed'\n")
+    resumed(c, wt)
+    return c.partner(cwd=wt, show=True) + "," + c.partner(show=True)
 
 
 CASES = [
@@ -890,11 +900,12 @@ CASES = [
     ("68-break-on-clone-blocks", c68, "block"),
     ("69-later-round-not-naming-it-blocks", c69, "block"),
     ("70-config-dir-repo-not-recorded-blocks", c70, "block,block"),
-    ("71-cut-on-the-clone-keeps-own-hold", c71, "run,run"),
+    ("71-cut-on-the-clone-keeps-own-hold", c71, "run,run+cut"),
     ("72-second-stop-with-a-break-blocks", c72, "block"),
     ("73-resumed-after-break-on-clone-runs", c73, "run"),
     ("74-edit-after-resumed-hold-blocks", c74, "block"),
     ("75-older-hold-on-clone-not-reused-blocks", c75, "block"),
+    ("76-resumed-on-a-worktree-runs-there", c76, "run,run-in:x = 'fixed'"),
 ]
 
 MUTATIONS = [
@@ -908,7 +919,7 @@ MUTATIONS = [
     ("hash stores objects in the repo", GATE_REL, "GIT_OBJECT_DIRECTORY=store, ", ""),
     ("verdict not written before hashing", GATE_REL, '"verdict": verdict, "pending": True}) + "\\n")',
      '"verdict": verdict, "pending": True}) + "\\n") if False else None'),
-    ("cut hold blocks", GATE_REL, "    if last.get(\"pending\"):\n        # Fail-open", "    if False:\n        # Fail-open"),
+    ("cut hold blocks", GATE_REL, "    if last.get(\"pending\"):\n        return True, cut", "    if False:\n        return True, cut"),
     ("full line does not supersede pending", GATE_REL, "                else:\n                    # The full",
      "                elif False:\n                    # The full"),
     ("nested repository not added", GATE_REL, '        nested = any(p.endswith(b"/")', '        nested = False and any(p.endswith(b"/")'),
@@ -968,6 +979,8 @@ MUTATIONS = [
     ("config dir recorded", WATCH_REL, '        case "$CFG/" in "$_real"/*) continue ;; esac\n', ""),
     ("repo inside config dir recorded", WATCH_REL, '        [ -n "$CFG" ] && case "$_real/" in "$CFG"/*) continue ;; esac\n', ""),
     ("resumed agent forgets the clone", WATCH_REL, "  elif [ -f \"$SNAP\" ]; then", "  elif false; then"),
+    ("resumed agent forgets the worktree", WATCH_REL, "    ROOTS=$(sed -n 's/^root //p' \"$SNAP\" 2>/dev/null || true)\n", ""),
+    ("cut clone record not told", GATE_REL, '        if f.get("cut"):', "        if False:"),
     ("older hold on a clone reused", GATE_REL, '                    foreign.pop(r.get("agent"), None)', "                    pass"),
     ("clone moved during round ignored", GATE_REL, '        if f.get("moved"):', "        if False:"),
     ("clone judged on the own trees", GATE_REL, '                      {here: f.get("held")}, snap)', '                      last.get("trees") or {}, snap)'),

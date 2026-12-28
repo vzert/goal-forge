@@ -225,7 +225,7 @@ def record(session_id, agent_id, verdict, cwd):
         with open(os.path.join(snap, ROUNDS), "a", encoding="utf-8") as fh:
             fh.write(json.dumps({"agent": str(agent_id or ""), "foreign": trees}) + "\n")
     if also:  # the same, for them: a record cut before their hashes leaves a hold of unknown content
-        foreign({r: {"held": None} for r in also})
+        foreign({r: {"cut": True} for r in also})
     roots = _roots_of(snap, agent_id, cwd)
     store = _store(snap)
     trees = {r: content_hash(r, store) for r in roots}
@@ -336,10 +336,16 @@ def gate(session_id, cwd):
     last = rounds[-1]
     moved = ("the content changed while the last goal-adversary subagent round (%s) was running, so its "
              "hold covers content that is gone. Run the subagent again on the current tree." % last["ts"])
+    # Fail-open, like content git cannot hash: the hold is known, the content it covered is not.
+    cut = ("the subagent held at %s, but the hook that records which content it held was cut before it "
+           "finished (a hook timeout, usually on a very large or very dirty tree), so this gate cannot tell "
+           "whether that is the current content" % last["ts"])
     f = foreign.get(last.get("agent"), {}).get(here)
     if isinstance(f, dict) and here not in (last.get("trees") or {}):
         # Another repository the prompt named: its own content decides, not the session repository's. Only
         # a hold leaves one, and the agent's next round removes it (above), so `last` is that hold.
+        if f.get("cut"):
+            return True, cut
         if f.get("moved"):
             return False, moved
         return _judge(session_id, {"ts": last["ts"], "moved_by_other": f.get("moved_by_other")},
@@ -350,10 +356,7 @@ def gate(session_id, cwd):
         return False, ("the last goal-adversary subagent round (%s) broke. Fix what it found and run "
                        "the subagent again; the external partner reviews the tree it held." % last["ts"])
     if last.get("pending"):
-        # Fail-open, like content git cannot hash: the hold is known, the content it covered is not.
-        return True, ("the subagent held at %s, but the hook that records which content it held was cut "
-                      "before it finished (a hook timeout, usually on a very large or very dirty tree), so "
-                      "this gate cannot tell whether that is the current content" % last["ts"])
+        return True, cut
     trees = last.get("trees") or {}
     if here not in trees:
         held = held_elsewhere(here, trees)
