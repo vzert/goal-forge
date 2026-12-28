@@ -313,7 +313,10 @@ def gate(session_id, cwd):
                     continue
                 if not (isinstance(r, dict) and r.get("verdict") in ("hold", "break", "hold-moved")):
                     continue
-                if not r.get("pending"):
+                if r.get("pending"):
+                    # A new round of this agent: what an earlier one held of another repository is over.
+                    foreign.pop(r.get("agent"), None)
+                else:
                     # The full line of a round supersedes that round's pending line.
                     for i in range(len(rounds) - 1, -1, -1):
                         if rounds[i].get("pending") and rounds[i].get("agent") == r.get("agent"):
@@ -334,8 +337,9 @@ def gate(session_id, cwd):
     moved = ("the content changed while the last goal-adversary subagent round (%s) was running, so its "
              "hold covers content that is gone. Run the subagent again on the current tree." % last["ts"])
     f = foreign.get(last.get("agent"), {}).get(here)
-    if isinstance(f, dict) and last["verdict"] != "break" and here not in (last.get("trees") or {}):
-        # Another repository the prompt named: its own content decides, not the session repository's.
+    if isinstance(f, dict) and here not in (last.get("trees") or {}):
+        # Another repository the prompt named: its own content decides, not the session repository's. Only
+        # a hold leaves one, and the agent's next round removes it (above), so `last` is that hold.
         if f.get("moved"):
             return False, moved
         return _judge(session_id, {"ts": last["ts"], "moved_by_other": f.get("moved_by_other")},

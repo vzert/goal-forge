@@ -357,6 +357,10 @@ if [ "$MODE" = "start" ]; then
     ROOTS=$(grep -v '^also ' "$TARGETS" 2>/dev/null || true)
     ALSO=$(grep '^also ' "$TARGETS" 2>/dev/null || true)
     rm -f "$TARGETS" 2>/dev/null
+  elif [ -f "$SNAP" ]; then
+    # The same agent, resumed with a message: SubagentStart fires again with no spawn before it. It goes
+    # on with the review its prompt named, so the other repositories in its last snapshot stay.
+    ALSO=$(grep '^also ' "$SNAP" 2>/dev/null || true)
   fi
   [ -n "$ROOTS" ] || ROOTS=$REPO_ROOT
   fingerprint > "$SNAP" 2>/dev/null || true

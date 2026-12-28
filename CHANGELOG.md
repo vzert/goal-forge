@@ -17,7 +17,9 @@ version bump are never delivered to already-installed users.
   the hook from the clone.
   - They are kept apart: a repository that the prompt only cites can change, during the round or after it,
     without blocking a review of the session's repository.
-  - Not covered: a session started outside any git repository, and a report of what the reviewer writes in the
+  - An adversary resumed with a message keeps the repositories its prompt named.
+  - Not covered: a session started outside any git repository, a path with spaces, a repository named only in a
+    message to a running adversary, and a report of what the reviewer writes in the
     other repository.
 
 ## [0.77.1] - 2026-12-27

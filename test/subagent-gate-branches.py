@@ -700,13 +700,14 @@ def cloned(c, prompt="Review {clone}/work.py. Goal-spec: {repo}/.goalspec/checkp
     return clone
 
 
-def own_edit(c, clone):
-    """This session's Edit of the clone, on disk and in its transcript."""
+def own_edit(c, clone, ago=-2):
+    """This session's Edit of the clone, on disk and in its transcript (after the last round; ago=60: before
+    the round that comes next)."""
     p = os.path.join(clone, "work.py")
     with open(p, "w") as fh:
         fh.write("x = 'edited'\n")
     n = c.n  # transcript() numbers its calls with the same counter that names the running agent
-    c.transcript(("Edit", {"file_path": p, "old_string": "a", "new_string": "b"}), ago=-2)
+    c.transcript(("Edit", {"file_path": p, "old_string": "a", "new_string": "b"}), ago=ago)
     c.n = n
 
 
@@ -783,11 +784,39 @@ def c71(c):  # `record` killed while it hashes the clone: the session's own hold
     return c.partner() + "," + c.partner(cwd=clone)
 
 
-def c72(c):  # the same agent, resumed after its hold, comes back with a break
+def c72(c):  # the same agent goes on after its first stop (no new start) and ends in a break
     clone = cloned(c)
     c.n -= 1
     c.subagent(B, stop=True)
     return c.partner(cwd=clone)
+
+
+def resumed(c, clone, report=H):
+    """The agent of the last round, resumed with a message: SubagentStart again, no spawn."""
+    c.n -= 1
+    c.begin()
+    c.subagent(report, stop=True)
+    return clone
+
+
+def c73(c):  # break on the clone, fixed, the same agent resumed and holds: the usual delta round
+    clone = cloned(c, report=B)
+    own_edit(c, clone)
+    return c.partner(cwd=resumed(c, clone))
+
+
+def c74(c):  # and an edit after that second hold still blocks
+    clone = resumed(c, cloned(c))
+    own_edit(c, clone)
+    return c.partner(cwd=clone)
+
+
+def c75(c):  # a resumed round that no longer knows of the clone: the first round's hold is not reused
+    clone = cloned(c)
+    own_edit(c, clone, ago=60)
+    for fp in glob.glob(os.path.join(c.tmp, "state", "**", "*.fp"), recursive=True):
+        os.remove(fp)
+    return c.partner(cwd=resumed(c, clone))
 
 
 CASES = [
@@ -862,7 +891,10 @@ CASES = [
     ("69-later-round-not-naming-it-blocks", c69, "block"),
     ("70-config-dir-repo-not-recorded-blocks", c70, "block,block"),
     ("71-cut-on-the-clone-keeps-own-hold", c71, "run,run"),
-    ("72-resumed-agent-breaks-clone-blocks", c72, "block"),
+    ("72-second-stop-with-a-break-blocks", c72, "block"),
+    ("73-resumed-after-break-on-clone-runs", c73, "run"),
+    ("74-edit-after-resumed-hold-blocks", c74, "block"),
+    ("75-older-hold-on-clone-not-reused-blocks", c75, "block"),
 ]
 
 MUTATIONS = [
@@ -877,8 +909,8 @@ MUTATIONS = [
     ("verdict not written before hashing", GATE_REL, '"verdict": verdict, "pending": True}) + "\\n")',
      '"verdict": verdict, "pending": True}) + "\\n") if False else None'),
     ("cut hold blocks", GATE_REL, "    if last.get(\"pending\"):\n        # Fail-open", "    if False:\n        # Fail-open"),
-    ("full line does not supersede pending", GATE_REL, "                if not r.get(\"pending\"):\n                    # The full",
-     "                if False:\n                    # The full"),
+    ("full line does not supersede pending", GATE_REL, "                else:\n                    # The full",
+     "                elif False:\n                    # The full"),
     ("nested repository not added", GATE_REL, '        nested = any(p.endswith(b"/")', '        nested = False and any(p.endswith(b"/")'),
     ("off switch ignored", GATE_REL, 'os.environ.get("GOAL_ADVERSARY_AFTER_SUBAGENT", "1") == "0"', "False"),
     ("malformed recorded as break", GATE_REL, '    if verdict not in ("hold", "break"):\n        return',
@@ -932,14 +964,15 @@ MUTATIONS = [
     ("cap refusal names no version", EXT_REL, '      [ -f "$GATE_PY" ] && CAP_WHY="$CAP_WHY [$(', '      false && CAP_WHY="$CAP_WHY [$('),
     ("clone not recorded", WATCH_REL, "        ALSO_N=$((ALSO_N + 1))\n", "        ALSO=\"\"\n"),
     ("clone counts as an own tree", WATCH_REL, '= "$MINE" ]; then', '= "$MINE" ] && false; then'),
-    ("clone lost at stop", WATCH_REL, "ALSO=$(grep '^also ' \"$SNAP\" 2>/dev/null || true)", 'ALSO=""'),
+    ("clone lost at stop", WATCH_REL, "\nALSO=$(grep '^also ' \"$SNAP\" 2>/dev/null || true)", '\nALSO=""'),
     ("config dir recorded", WATCH_REL, '        case "$CFG/" in "$_real"/*) continue ;; esac\n', ""),
     ("repo inside config dir recorded", WATCH_REL, '        [ -n "$CFG" ] && case "$_real/" in "$CFG"/*) continue ;; esac\n', ""),
+    ("resumed agent forgets the clone", WATCH_REL, "  elif [ -f \"$SNAP\" ]; then", "  elif false; then"),
+    ("older hold on a clone reused", GATE_REL, '                    foreign.pop(r.get("agent"), None)', "                    pass"),
     ("clone moved during round ignored", GATE_REL, '        if f.get("moved"):', "        if False:"),
     ("clone judged on the own trees", GATE_REL, '                      {here: f.get("held")}, snap)', '                      last.get("trees") or {}, snap)'),
     ("clone hashed before the own record", GATE_REL, "    trees = {r: content_hash(r, store) for r in roots}\n",
      "    [content_hash(r, store) for r in also]\n    trees = {r: content_hash(r, store) for r in roots}\n"),
-    ("break on a clone ignored", GATE_REL, 'isinstance(f, dict) and last["verdict"] != "break" and', "isinstance(f, dict) and"),
     ("version note dropped", GATE_REL, '            why += " [%s]" % version_note()', "            pass"),
 ]
 
