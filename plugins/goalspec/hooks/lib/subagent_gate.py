@@ -32,9 +32,9 @@ the hold, read from its own transcript (own_changes below); a change no tool cal
 made is another writer's, and the partner runs. With no transcript found, every change counts.
 
 ANOTHER REPOSITORY the prompt named (0.77.2, a clone in a scratch directory) is kept apart from those
-trees, on a line of its own: {"agent": ..., "foreign": {root: {"held": hash, ...}}}. It is judged only when
-the partner is run from it, on its content alone, and it never blocks or moves a review of the session's
-repository: a repository cited in passing is not what the hold is of.
+trees, on a line of its own: {"agent": ..., "foreign": {root: {"held": hash, ...}}}. It is read in one
+place, where the answer would be "measured X, not this repository", and judged on its content alone. So it can
+only turn that refusal into a review: a repository cited in passing is not what the hold is of.
 
 Declared limits: a round with no `start` record (the plugin installed mid-round) is judged on its
 stop hash alone; content git cannot add (a file this user cannot read) gives no hash, and then the
@@ -179,7 +179,8 @@ def _foreign_of(snap, agent_id):
         return []
     with open(fp, encoding="utf-8", errors="replace") as fh:
         named = [l[5:].rstrip("\n") for l in fh if l.startswith("also ")]
-    return [r for r in named if os.path.isdir(r)]
+    tops = {r: repo_root(r) for r in named}
+    return [r for r in named if tops[r] and os.path.realpath(tops[r]) == os.path.realpath(r)]
 
 
 def _akey(agent_id):
@@ -208,7 +209,9 @@ def start(snap, agent_key, roots):
 
 def record(session_id, agent_id, verdict, cwd):
     """Append one round. Only `hold` and `break` are recorded: a report with no well-formed verdict
-    is neither, and must not reset a streak or stand in for a hold."""
+    is neither, and must not reset a streak or stand in for a hold.
+    -> a function that hashes the other repositories the prompt named, or None. The caller runs it last: a
+    slow one must not cost the session anything it recorded before 0.77.2."""
     if verdict not in ("hold", "break"):
         return
     snap = run_dir.ensure(session_id, HOOK)
@@ -262,7 +265,8 @@ def record(session_id, agent_id, verdict, cwd):
         rec["moved_by_other"] = by_other
     with open(os.path.join(snap, ROUNDS), "a", encoding="utf-8") as fh:
         fh.write(json.dumps(rec) + "\n")
-    if also:
+
+    def finish():
         held = {}
         for r in also:
             held[r] = {"held": content_hash(r, store)}
@@ -270,6 +274,7 @@ def record(session_id, agent_id, verdict, cwd):
                 other = moved_by_other(session_id, began_ts, {r: (began_foreign[r], held[r]["held"])}, store)
                 held[r]["moved_by_other" if other else "moved"] = other or True
         foreign(held)
+    return finish if also else None
 
 
 def moved_by_other(session_id, since, hashes, store=None):
@@ -343,16 +348,6 @@ def gate(session_id, cwd):
     cut = ("the subagent held at %s, but the hook that records which content it held was cut before it "
            "finished (a hook timeout, usually on a very large or very dirty tree), so this gate cannot tell "
            "whether that is the current content" % last["ts"])
-    f = foreign.get(last.get("agent"), {}).get(here)
-    if isinstance(f, dict) and here not in (last.get("trees") or {}):
-        # Another repository the prompt named: its own content decides, not the session repository's. Only
-        # a hold leaves one, and the agent's next round removes it (above), so `last` is that hold.
-        if f.get("cut"):
-            return True, cut
-        if f.get("moved"):
-            return False, moved
-        return _judge(session_id, {"ts": last["ts"], "moved_by_other": f.get("moved_by_other")},
-                      {here: f.get("held")}, snap)
     if last["verdict"] == "hold-moved":
         return False, moved
     if last["verdict"] == "break":
@@ -364,7 +359,17 @@ def gate(session_id, cwd):
     if here not in trees:
         held = held_elsewhere(here, trees)
         if held is None:
-            return False, _not_here(last["ts"], here, trees)
+            # The one answer another repository the prompt named can change (0.77.2): every decision above
+            # is taken without it. Only a hold leaves one, and the agent's next round removes it.
+            f = foreign.get(last.get("agent"), {}).get(here)
+            if not isinstance(f, dict):
+                return False, _not_here(last["ts"], here, trees)
+            if f.get("cut"):
+                return True, cut
+            if f.get("moved"):
+                return False, moved
+            return _judge(session_id, {"ts": last["ts"], "moved_by_other": f.get("moved_by_other")},
+                          {here: f.get("held")}, snap)
         ok, why = _judge(session_id, last, trees, snap)
         if not ok:
             why = "the subagent held %s, not this repository (%s), and for that tree: %s" % (held, here, why)

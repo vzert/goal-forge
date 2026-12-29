@@ -782,7 +782,8 @@ def c71(c):  # `record` killed while it hashes the clone: the session's own hold
     path = c.env["PATH"]
     clone = cloned(c, during=cut)
     c.env["PATH"] = path
-    return c.partner() + "," + c.partner(cwd=clone)
+    told = glob.glob(os.path.join(c.tmp, "state", "**", "handback-verdicts"), recursive=True)
+    return c.partner() + "," + c.partner(cwd=clone) + ("" if told else "+no-reminder")
 
 
 def c72(c):  # the same agent goes on after its first stop (no new start) and ends in a break
@@ -843,12 +844,116 @@ def c77(c):  # the first round named a worktree, removed since: the resumed hold
     return first + "," + c.partner()
 
 
-def c78(c):  # the clone is removed before the agent is resumed, and another is made at its path afterwards
+def c78(c, empty=False):  # the clone is removed before the agent is resumed, and another is made at its path afterwards
     clone = cloned(c, report=B)
     os.rename(clone, clone + "-gone")  # not rmtree: git's object files are read-only on Windows
+    if empty:
+        os.makedirs(clone)
     resumed(c, clone)
+    if empty:
+        os.rmdir(clone)
     make_repo(clone, "x = 'another'\n")
     return c.partner(cwd=clone) + "," + c.partner()
+
+
+def nested(c, edit=None):
+    """The work is in a repository nested in the project; the session sits in it and its prompt also names the
+    project's goal-spec. The partner is run from the project."""
+    with open(os.path.join(c.repo, ".gitignore"), "a") as fh:
+        fh.write("app/\n")
+    app, project = make_repo(os.path.join(c.repo, "app"), "x = 'app'\n"), c.repo
+    c.repo = app
+    c.spawn("Review %s/work.py. Goal-spec: %s/.goalspec/checkpoint-x.md" % (app, project))
+    c.begin()
+    c.subagent(H, stop=True)
+    c.repo = project
+    if edit:
+        own_edit(c, os.path.join(project, edit) if edit != "." else project)
+    return c.partner(show=True)
+
+
+def c80(c):  # the nested repository is what was held, so it is what the partner reviews
+    return nested(c)
+
+
+def c81(c):  # the work edited after the hold blocks
+    return nested(c, "app")
+
+
+def c82(c):  # the project edited after it does not
+    return nested(c, ".")
+
+
+def c83(c):  # and a nested repository the prompt names is held when the session sits in the project
+    with open(os.path.join(c.repo, ".gitignore"), "a") as fh:
+        fh.write("app/\n")
+    app = make_repo(os.path.join(c.repo, "app"), "x = 'app'\n")
+    c.spawn("Review %s/work.py" % app)
+    c.begin()
+    c.subagent(H, stop=True)
+    return c.partner(cwd=app)
+
+
+def c84(c):  # over random histories, the clones on record change no answer but "not this repository"
+    out = subprocess.run([sys.executable, "-c", INVARIANT, os.path.join(c.plugin, "hooks", "lib"), c.tmp],
+                         capture_output=True, text=True, env=dict(c.env, PYTHONUTF8="1"))
+    return out.stdout.strip() or "error: " + out.stderr[-200:]
+
+
+# gate() on the same history with and without its `foreign` lines; git and the transcript are stubbed.
+INVARIANT = r"""
+import json, os, random, sys
+sys.path.insert(0, sys.argv[1])
+import subagent_gate as g
+D = os.path.join(sys.argv[2], "inv")
+P = {k: os.path.join(D, *k.split("/")) for k in ("repo", "wt", "repo/app", "clone", "other")}
+for p in P.values():
+    os.makedirs(p, exist_ok=True)
+P = list(P.values())
+COMMON = dict(zip(P, "RRACO"))
+now, own = {}, [None]
+g.repo_root = lambda p: p if p in COMMON else None
+g._common_dir = COMMON.get
+g.content_hash = lambda r, store=None: now[r]
+g.changed_paths = lambda *a: ["work.py"]
+g.own_changes = lambda *a: own[0]
+g.run_dir.ensure = lambda *a: D
+g._store = lambda snap: None
+rnd = random.Random(7)
+
+
+def ask(lines, here):
+    with open(os.path.join(D, g.ROUNDS), "w") as fh:
+        fh.write("".join(json.dumps(l) + "\n" for l in lines))
+    return g.gate("s", here)
+
+
+opened, bad = 0, []
+for _ in range(1500):
+    lines = []
+    for i in range(rnd.randint(1, 2)):
+        a, v = "a%d" % rnd.randint(1, 2), rnd.choice(["hold", "hold", "hold", "break", "hold-moved"])
+        trees = [rnd.choice(P)] if rnd.random() < .6 else rnd.sample(P[:2], rnd.randint(1, 2))
+        also = [p for p in rnd.sample(P, rnd.randint(1, 3)) if COMMON[p] != COMMON[trees[0]]] if v != "break" else []
+        lines.append({"ts": "t", "agent": a, "verdict": "break" if v == "break" else "hold", "pending": True})
+        if also:
+            lines.append({"agent": a, "foreign": {p: {"cut": True} for p in also}})
+        if rnd.random() < .08:
+            continue
+        lines.append({"ts": "t", "agent": a, "verdict": v, "trees": {t: rnd.choice(["1", "1", "2", None]) for t in trees}})
+        if also and rnd.random() < .9:
+            lines.append({"agent": a, "foreign": {p: rnd.choice([{"held": "1"}, {"held": "2"}, {"held": "1", "moved": True}]) for p in also}})
+    now.update({p: rnd.choice(["1", "1", "2"]) for p in P})
+    own[0] = rnd.choice([{"x"}, set(), None])
+    here = rnd.choice(P)
+    without, got = ask([l for l in lines if "foreign" not in l], here), ask(lines, here)
+    if without == got:
+        continue
+    if without[0] or len(without) > 2 or "with a path in" not in without[1] and "absolute path in" not in without[1]:
+        bad.append((lines, here, without, got))
+    opened += got[0]
+print("same but for %s refusals" % ("some" if opened else "no") if not bad else "%d other answers changed" % len(bad))
+"""
 
 
 CASES = [
@@ -930,6 +1035,12 @@ CASES = [
     ("76-resumed-in-another-tree-runs-there", c76, "run"),
     ("77-resumed-after-worktree-removed", c77, "run,block"),
     ("78-clone-gone-at-resume-not-held", c78, "block,run"),
+    ("79-empty-dir-at-resume-not-held", lambda c: c78(c, empty=True), "block,run"),
+    ("80-held-nested-repo-project-named-runs-there", c80, "run-in:x = 'app'"),
+    ("81-nested-work-edited-project-named-blocks", c81, "block"),
+    ("82-project-edited-nested-held-runs-there", c82, "run-in:x = 'app'"),
+    ("83-named-nested-repo-runs", c83, "run"),
+    ("84-clones-change-only-that-refusal", c84, "same but for some refusals"),
 ]
 
 MUTATIONS = [
@@ -969,7 +1080,7 @@ MUTATIONS = [
     ("failed edits counted", GATE_REL, "            if tid in failed:\n                continue", "            pass"),
     ("heredoc not stripped", GATE_REL, "    return _QUOTED.sub(keep, _HEREDOC.sub(\" \", cmd))", "    return _QUOTED.sub(keep, cmd)"),
     ("quoted not stripped", GATE_REL, "    return _QUOTED.sub(keep, _HEREDOC.sub(\" \", cmd))", "    return _HEREDOC.sub(\" \", cmd)"),
-    ("record never called", HBV_REL, "        subagent_gate.record(", "        (lambda *a: None)("),
+    ("record never called", HBV_REL, "        finish = subagent_gate.record(", "        finish = (lambda *a: None)("),
     ("during-round never attributed", GATE_REL, "    if own is None or own:\n        return []", "    if True:\n        return []"),
     ("during-round own writes ignored", GATE_REL, "    if own is None or own:\n        return []",
      "    if own is None:\n        return []"),
@@ -1005,7 +1116,11 @@ MUTATIONS = [
     ("resumed agent forgets the clone", WATCH_REL, "  elif [ -f \"$SNAP\" ]; then", "  elif false; then"),
     ("resumed agent keeps the old root", WATCH_REL, "  elif [ -f \"$SNAP\" ]; then\n",
      "  elif [ -f \"$SNAP\" ]; then\n    ROOTS=$(sed -n 's/^root //p' \"$SNAP\" 2>/dev/null || true)\n"),
-    ("missing clone held", GATE_REL, "    return [r for r in named if os.path.isdir(r)]", "    return named"),
+    ("missing clone held", GATE_REL, "    return [r for r in named if tops[r] and", "    return named\n    return [r for r in named if tops[r] and"),
+    ("clone judged before the held tree", GATE_REL, "        held = held_elsewhere(here, trees)\n",
+     "        held = None if here in foreign.get(last.get(\"agent\"), {}) else held_elsewhere(here, trees)\n"),
+    ("reminder written after the clones", HBV_REL, "        finish = subagent_gate.record(sid, data.get(\"agent_id\"), rec[\"verdict\"], data.get(\"cwd\") or \"\")\n",
+     "        finish = subagent_gate.record(sid, data.get(\"agent_id\"), rec[\"verdict\"], data.get(\"cwd\") or \"\")\n        finish and finish()\n"),
     ("cut clone record not told", GATE_REL, '        if f.get("cut"):', "        if False:"),
     ("older hold on a clone reused", GATE_REL, '                    foreign.pop(r.get("agent"), None)', "                    pass"),
     ("clone moved during round ignored", GATE_REL, '        if f.get("moved"):', "        if False:"),

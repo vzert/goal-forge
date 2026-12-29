@@ -193,9 +193,10 @@ if os.environ["MODE"] == "record":
         rec["tp"] = tp  # remind checks it for work written after this stop (a resumed adversary)
     # The external partner runs only on a tree this subagent held (hooks/lib/subagent_gate.py):
     # record the verdict with the content hash of the trees it measured. Fail-open.
+    finish = None
     try:
         import subagent_gate
-        subagent_gate.record(sid, data.get("agent_id"), rec["verdict"], data.get("cwd") or "")
+        finish = subagent_gate.record(sid, data.get("agent_id"), rec["verdict"], data.get("cwd") or "")
     except Exception:
         pass
     snap = run_dir.ensure(sid, HOOK_NAME)
@@ -204,6 +205,11 @@ if os.environ["MODE"] == "record":
     path = os.path.join(snap, "handback-verdicts")
     with open(path, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(rec) + "\n")
+    try:
+        if finish:
+            finish()  # clones the prompt named: last, so a slow one costs nothing written above
+    except Exception:
+        pass
     sys.exit(0)
 
 # remind

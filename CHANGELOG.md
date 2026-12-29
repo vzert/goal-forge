@@ -15,8 +15,8 @@ version bump are never delivered to already-installed users.
   `external-adversary.sh` answered `NOT RUN` from the clone even when the prompt named only its path. Now
   the trees of up to 3 other repositories named by absolute path in the subagent's prompt are recorded too. Run
   the hook from the clone.
-  - They are kept apart: a repository that the prompt only cites can change, during the round or after it,
-    without blocking a review of the session's repository.
+  - They are kept apart and can change one answer only, the refusal that says the hold is of another repository.
+    So a repository the prompt only cites neither blocks a review nor moves it.
   - An adversary resumed with a message keeps the other repositories its prompt named.
   - Not covered: a session started outside any git repository, a path with spaces, a repository named only in a
     message to a running adversary, and a report of what the reviewer writes in the other repository. As before,
