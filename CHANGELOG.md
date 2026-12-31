@@ -17,7 +17,9 @@ version bump are never delivered to already-installed users.
   the hook from the clone.
   - They are kept apart and can change one answer only, the refusal that says the hold is of another repository.
     So a repository the prompt only cites neither blocks a review nor moves it.
-  - An adversary resumed with a message keeps the other repositories its prompt named.
+  - An adversary resumed with a message keeps the other repositories its prompt named, unless another adversary
+    is spawned and has not started yet: the resumed one then takes that record, and the hook answers `NOT RUN`
+    from its clone.
   - When several adversaries are spawned in one message, each with a clone, the hook may still answer `NOT RUN`
     from a clone that was held: spawn them one at a time. A hold never counts for a clone its prompt did not name.
   - Not covered: a session started outside any git repository, a path with spaces, a repository named only in a
