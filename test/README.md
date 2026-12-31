@@ -1192,7 +1192,7 @@ installs codex on macOS for it. Not covered: Windows, where the limit is not app
 ## `external-schema-branches.py` — structured answer and round cap of the external partner (0.68.0)
 
 `python3 test/external-schema-branches.py` (and `--selftest`). Covers `hooks/lib/external_review.py`
-and its four calls in `external-adversary.sh`: the round cap before a round, the earlier findings in the prompt, the
+and its five calls in `external-adversary.sh`: the round cap before a round, the earlier findings in the prompt, the schema file, the count of a text round, the
 `--output-schema`/`-o` flags on a codex command, and the rendering after it. Each case runs the hook
 with a fake `codex` on PATH that writes a chosen JSON answer to the `-o` file (and, for the fallback
 cases, prints a text verdict); the outcome is the verdict the hook resolved plus its notices.
