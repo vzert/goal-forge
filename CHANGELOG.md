@@ -16,11 +16,14 @@ version bump are never delivered to already-installed users.
   a reviewer missed it. On one machine 81 of 1,301 messages that spawn a goal-adversary spawn two or more. Now there
   is one record per prompt; a round starts by measuring the trees of every record waiting, and keeps its own once its
   transcript shows which prompt it was given.
-  - A clone that was held is reviewed also when several adversaries were spawned together, and one resumed while
-    another is about to start keeps its clone: two limits of 0.77.2, gone.
+  - The clone an adversary held is no longer refused because another was spawned with it, and one resumed while
+    another is about to start keeps its clone.
+  - As before, the round that finishes last decides: if one holds and another breaks after it, the partner does not
+    run on either tree. Run the one that held again, on its own.
   - With several waiting, each start measures the trees of all of them, so it takes longer.
   - Not covered: when the prompt in the transcript is not the one that was sent (a teammate's is wrapped) and several
-    were waiting on different trees, the hold is of no tree and the partner does not run.
+    were waiting on different trees, the hold is of no tree and the partner does not run. When a start of several is
+    cut by its timeout, writes of that reviewer up to its first stop are not reported.
 
 ## [0.77.2] - 2026-12-27
 

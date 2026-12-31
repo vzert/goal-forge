@@ -1202,6 +1202,7 @@ CASES = [
     ("101-start-cut-at-its-own-tree", lambda c: c89(c, cut="A"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
     ("102-start-cut-recorded-before-the-rail", lambda c: c97(c, cut="B"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
     ("103-start-cut-at-its-own-before-the-rail", lambda c: c97(c, cut="A"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
+    ("104-break-finishes-after-the-hold", lambda c: c89(c, ends=("A", "B")), "A:block B:block own:block"),
     ("99-clones-recorded-before-the-rail", lambda c: c97(c, c85), "A:run B:block own:run"),
     ("98-the-same-other-order", lambda c: c97(c, first="B"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
 ]

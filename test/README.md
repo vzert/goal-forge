@@ -1172,11 +1172,11 @@ random histories with and without the clones on record, and only the refusal "no
 adversaries are spawned in one message, one per clone: a hold counts for its own clone and never for the other's. In 87 and 88 the two spawn hooks run
 at the same moment (a `grep` on PATH holds both with their file open), and neither record gets lines of the other.
 
-Since 0.77.3, 103 cases and 73 mutations: several adversaries at once on worktrees of one repository, in both start
+Since 0.77.3, 104 cases and 73 mutations: several adversaries at once on worktrees of one repository, in both start
 orders (89, 90, and 97, 98 with the verdict recorded before the rail's own stop, 99 for clones), one resumed while another waits (91), a spawn that was denied and never starts (92, and 95 once its
-record is an hour old), one of the two naming no tree (93), prompts the gate cannot match (94), the same prompt sent twice (96), and a start cut by its timeout at
-either tree (100-103). Against 0.77.2's
-two files 85, 86, 89, 90, 91, 94, 96, 97, 98 and 99 fail; 92, 93 and 95 are controls.
+record is an hour old), one of the two naming no tree (93), prompts the gate cannot match (94), the same prompt sent twice (96), a start cut by its timeout at
+either tree (100-103), and a break that finishes after the hold, which blocks both (104). Against 0.77.2's
+two files 85, 86, 89, 90, 91, 94 and 96-103 fail; 92, 93, 95 and 104 are controls.
 
 
 ## `partner-scope-branches.py` — what the external partner can read (0.74.0, 0.75.0)
