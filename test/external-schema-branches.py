@@ -16,6 +16,7 @@ time, and requires at least one case to notice.
 """
 import datetime, json, os, re, shutil, subprocess, sys, tempfile
 import tmp_cleanup  # this run's own TMPDIR, removed at exit (p-1a5a4e9828)
+import suite_env  # which cases a sandbox cannot run (p-ea81b469fa)
 from suite_bash import BASH  # noqa: E402 — Git Bash on Windows, plain "bash" elsewhere
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -396,12 +397,19 @@ MUTATIONS = [
 ]
 
 
+# These read back the rounds the hook recorded in its state directory.
+NEED_STATE = ("12", "13", "14", "15", "18", "28", "29", "30")
+
+
 def suite(plugin):
     rows = []
     skip = os.name == "nt"  # the structured answer is off on Windows (codex cannot read a Git Bash path)
     for name, fn, want in CASES:
         if skip:
             rows.append((name, "skipped (windows): structured answer off", "skipped (windows): structured answer off"))
+            continue
+        if suite_env.ROOT_UNMAPPED and name[:2] in NEED_STATE:
+            rows.append((name, suite_env.SKIPPED, suite_env.SKIPPED))
             continue
         tmp = tempfile.mkdtemp(prefix="schema-")
         try:
@@ -416,6 +424,7 @@ def suite(plugin):
 
 def main():
     if "--selftest" in sys.argv:
+        suite_env.skip_suite()  # some mutations are noticed only by cases skipped there
         failed = []
         for desc, rel, old, new in MUTATIONS:
             d = tempfile.mkdtemp(prefix="schema-mut-")
@@ -443,7 +452,8 @@ def main():
     bad = [r for r in rows if r[1] != r[2]]
     for n, w, g in rows:
         print("%-42s %-40s %s" % (n, g, "" if w == g else "<-- FAILS (want %s)" % w))
-    print("\n%d case(s) failed" % len(bad) if bad else "\nOK — %d cases" % len(rows))
+    left = sum(1 for r in rows if r[2] == suite_env.SKIPPED)
+    print("\n%d case(s) failed" % len(bad) if bad else "\nOK — %d cases%s" % (len(rows) - left, ", %d skipped" % left if left else ""))
     return 1 if bad else 0
 
 

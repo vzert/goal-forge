@@ -20,6 +20,7 @@ New in 0.74.0, no predecessor: `--selftest` applies one mutation at a time to a 
 import json, os, re, shutil, signal, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 import tmp_cleanup  # this run's own TMPDIR, removed at exit (p-1a5a4e9828)
+import suite_env  # which cases a sandbox cannot run (p-ea81b469fa)
 from suite_bash import BASH  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -644,6 +645,8 @@ def run_all(plugin, only=None):
         name, fn, want = case
         if name.startswith("40") and not REAL_CODEX:
             return name, "skipped (codex is not installed)", None
+        if name.startswith("40") and suite_env.ROOT_UNMAPPED:
+            return name, "skipped (sandbox): codex cannot start its sandbox inside another one", None
         tmp = tempfile.mkdtemp(prefix="ps-")
         try:
             got = fn(Case(plugin, tmp))
@@ -690,6 +693,9 @@ def selftest():
     for name, rel, old, new, only in MUTATIONS:
         if only == ("40",) and not (REAL_CODEX and sys.platform.startswith("linux")):
             print("%-44s skipped (needs the real codex, on Linux)" % name)
+            continue
+        if only == ("40",) and suite_env.ROOT_UNMAPPED:
+            print("%-44s skipped (sandbox): needs case 40" % name)
             continue
         d = tempfile.mkdtemp(prefix="ps-mut-")
         plug = os.path.join(d, "goalspec")

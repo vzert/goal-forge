@@ -27,6 +27,26 @@ There `BASH` is the first `bash.exe` on `PATH` outside the Windows directory (Gi
 `GOALSPEC_TEST_BASH`. A suite whose `--selftest` runs a copy of itself outside `test/` copies
 `suite_bash.py` with it, as it copies `tmp_cleanup.py`.
 
+## Inside the codex sandbox: `suite_env.py`
+
+The external partner runs these suites inside the codex sandbox. On Linux that is a user namespace that
+maps only your uid, so `/`, `/tmp` and `/home` show as owned by 65534, as another account's would.
+`hooks/lib/run_dir.py` then refuses to keep state there and the hooks stay silent, which is right: from
+inside, root and a stranger look the same. Ten of these files came back red for that alone (p-ea81b469fa,
+2026-12-31). `suite_env.py` recognises that place by who owns `/` and what the uid map covers, never by
+whether a case failed, and what needs that state is skipped by name:
+
+- the whole run: `adversary-report`, `adversary-writes`, `compact-state`, `handback-verdict`, `slim`,
+  `subagent-gate`, and the `--selftest` of the three below;
+- some cases: 8 of `external-schema`, 6 checks of `claim-surface-carriers`, and in `fast-exit` only
+  "python did not start" for the `mark:` cases (their answers are still compared);
+- the cases 40 of `partner-scope`, because codex cannot start its sandbox inside another one.
+
+**A skip is not a pass**: the run prints it, and the run outside the sandbox decides. A new suite, or a
+new case, that needs `run_dir.py` says so there. Look at one without a model:
+`codex sandbox -P :workspace -C "$PWD" -- python3 -B test/<suite>.py`. `manifest-checks.py` checks that the
+detector says no on an ordinary host. On macOS the sandbox does not change owners and nothing is skipped.
+
 ## Temp dirs: `tmp_cleanup.py` and `temp-leak-check.py`
 
 Every suite starts with `import tmp_cleanup`. On import it makes one dir for the whole run, points

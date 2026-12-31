@@ -20,6 +20,8 @@ it. 01 is the control that keeps this from being a mere dirty-tree detector.
 """
 import argparse, datetime, json, os, stat, subprocess, sys, tempfile, time
 import tmp_cleanup  # this run's own TMPDIR, removed at exit (p-1a5a4e9828)
+import suite_env  # which cases a sandbox cannot run (p-ea81b469fa)
+suite_env.skip_suite()  # every case needs the hooks' state
 from suite_bash import BASH  # noqa: E402 — Git Bash on Windows, plain "bash" elsewhere
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import expected_check  # noqa: E402 — the --expected check every --compare suite shares

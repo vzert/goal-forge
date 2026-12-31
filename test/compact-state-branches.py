@@ -11,6 +11,8 @@ case. It shows what the hooks write and say, never that the agent then reads it.
 """
 import json, os, re, shutil, stat, subprocess, sys, tempfile, time
 import tmp_cleanup  # this run's own TMPDIR, removed at exit (p-1a5a4e9828)
+import suite_env  # which cases a sandbox cannot run (p-ea81b469fa)
+suite_env.skip_suite()  # every case needs the hooks' state
 from suite_bash import BASH  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
