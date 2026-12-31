@@ -19,12 +19,11 @@ time, and requires at least one case to notice.
 """
 import concurrent.futures, datetime, glob, json, os, re, shutil, subprocess, sys, tempfile
 import tmp_cleanup  # this run's own TMPDIR, removed at exit (p-1a5a4e9828)
-import suite_env  # which cases a sandbox cannot run (p-ea81b469fa)
-suite_env.skip_suite()  # every case needs the hooks' state
+import suite_env  # the codex sandbox hides root's uid (p-ea81b469fa)
 from suite_bash import BASH  # noqa: E402 — Git Bash on Windows, plain "bash" elsewhere
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLUGIN = os.path.join(REPO, "plugins", "goalspec")
+PLUGIN = suite_env.plugin(os.path.join(REPO, "plugins", "goalspec"))
 GATE_REL = os.path.join("hooks", "lib", "subagent_gate.py")
 EXT_REL = os.path.join("hooks", "external-adversary.sh")
 HBV_REL = os.path.join("hooks", "remind-handback-verdict.sh")

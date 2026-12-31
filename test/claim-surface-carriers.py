@@ -72,7 +72,7 @@ Presence only, as everywhere in this file.
 
 import json
 import tmp_cleanup  # this run's own TMPDIR, removed at exit (p-1a5a4e9828)
-import suite_env  # which cases a sandbox cannot run (p-ea81b469fa)
+import suite_env  # the codex sandbox hides root's uid (p-ea81b469fa)
 from suite_bash import BASH  # noqa: E402 — Git Bash on Windows, plain "bash" elsewhere
 import os
 import re
@@ -81,7 +81,7 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-P = os.path.join(REPO, "plugins", "goalspec")
+P = suite_env.plugin(os.path.join(REPO, "plugins", "goalspec"))
 
 SKILL = os.path.join(P, "skills", "goalspec", "SKILL.md")
 # 0.69.0: the skill is a short page plus one file per step, read at that step. A rule may live in any
@@ -148,12 +148,6 @@ COMMENT_CARRIERS = {
 }
 
 NEGATIVE = {}  # label -> needles a negative check requires ABSENT; --selftest plants them in comments
-
-
-# These read what a hook says after keeping something in its state directory (suite_env.py).
-NEED_STATE = ("role:report-names-its-audience", "role:report-disarms-an-adversary-reader",
-              "visible:handback-remind-emits", "visible:handback-remind-names-mid-turn-cause",
-              "bashwrite:handback-remind", "role:handback-remind-audience-line")
 
 
 def main():
@@ -937,19 +931,14 @@ def main():
           and "`What's left` table with **Who** and **When**" in readme_)
 
     width = max(len(label) for label, _, _ in checks)
-    skipped = NEED_STATE if suite_env.ROOT_UNMAPPED else ()
-    failures = [c for c in checks if not c[1] and c[0] not in skipped]
+    failures = [c for c in checks if not c[1]]
     for label, ok, detail in checks:
-        if label in skipped:
-            print("{:<{w}}  {}".format(label, suite_env.SKIPPED, w=width))
-            continue
         print("{:<{w}}  {}{}".format(label, "ok" if ok else "FAIL", (" " + detail) if detail else "", w=width))
     print()
     if failures:
         print("{} of {} check(s) FAILED".format(len(failures), len(checks)))
         return 1
-    print("all {} check(s) OK{}".format(len(checks) - len(skipped),
-                                        ", %d skipped" % len(skipped) if skipped else ""))
+    print("all {} check(s) OK".format(len(checks)))
     return 0
 
 
@@ -1131,7 +1120,6 @@ def selftest():
 
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
-        suite_env.skip_suite()  # it requires all the checks
         sys.exit(selftest())
     if "--dump-negative" in sys.argv:
         rc = main()

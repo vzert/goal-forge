@@ -15,11 +15,11 @@ nothing here runs them.
 """
 import json, os, shutil, subprocess, sys, tempfile
 import tmp_cleanup  # this run's own TMPDIR, removed at exit (p-1a5a4e9828)
-import suite_env  # which cases a sandbox cannot run (p-ea81b469fa)
+import suite_env  # the codex sandbox hides root's uid (p-ea81b469fa)
 from suite_bash import BASH  # noqa: E402 — Git Bash on Windows, plain "bash" elsewhere
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLUGIN = os.path.join(REPO, "plugins", "goalspec")
+PLUGIN = suite_env.plugin(os.path.join(REPO, "plugins", "goalspec"))
 TMP = tempfile.mkdtemp(prefix="fast-exit-branches-")
 WIN = os.name == "nt"
 
@@ -262,10 +262,7 @@ def run(plugin, quiet=False):
             with open(tp, "w" if rewrite else "a", encoding="utf-8") as fh:
                 fh.write(raw)
             why = ""
-            # Leaving early here needs the mark kept in the hook's state; only the call from a subagent
-            # does not. The answers are still compared below.
-            unmarked = suite_env.ROOT_UNMAPPED and want == "FAST" and label != "mark:subagent-call"
-            if want == "FAST" and not WIN and not unmarked:  # no mark is written on Windows
+            if want == "FAST" and not WIN:  # no mark is written on Windows
                 ran = os.path.join(cwd, "python-ran")
                 drive(plugin, hook, p, cwd, nopy, ran, state=state)
                 if os.path.exists(ran):
@@ -278,8 +275,7 @@ def run(plugin, quiet=False):
             if why:
                 failed.append(label)
             if not quiet:
-                ok = "same answer; leaving early " + suite_env.SKIPPED if unmarked else "ok"
-                print("%-34s %-7s %s" % (label, "compact" if compact else "spaced", "FAIL " + why if why else ok))
+                print("%-34s %-7s %s" % (label, "compact" if compact else "spaced", "FAIL " + why if why else "ok"))
     return sorted(set(failed))
 
 
@@ -346,7 +342,6 @@ def selftest():
 
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
-        suite_env.skip_suite()  # some mutations are noticed only by what is skipped there
         sys.exit(selftest())
     fails = run(PLUGIN)
     print("\n%d case(s) x 2 spacings, %s" % (len(CASES) + len(TWO_STEP), "FAILED: " + ", ".join(fails) if fails else "all OK"))

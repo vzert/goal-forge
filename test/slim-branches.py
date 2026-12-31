@@ -14,12 +14,11 @@ Not on Windows: there is no copy there, and the hooks read the transcript.
 import json, os, shutil, signal, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 import tmp_cleanup  # this run's own TMPDIR, removed at exit (p-1a5a4e9828)
-import suite_env  # which cases a sandbox cannot run (p-ea81b469fa)
-suite_env.skip_suite()  # every case needs the hooks' state
+import suite_env  # the codex sandbox hides root's uid (p-ea81b469fa)
 from suite_bash import BASH  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLUGIN = os.path.join(REPO, "plugins", "goalspec")
+PLUGIN = suite_env.plugin(os.path.join(REPO, "plugins", "goalspec"))
 SID = "aaaaaaaa-1111-4111-8111-111111111111"
 SPEC = ("## Goal-spec\n\nSession name: contar-filas\nObjective: count every row of the export and report the total, with the command used.\n"
         "Success: a second count with another command gives the same number, and no file is skipped in silence.\n"

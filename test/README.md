@@ -32,20 +32,18 @@ There `BASH` is the first `bash.exe` on `PATH` outside the Windows directory (Gi
 The external partner runs these suites inside the codex sandbox. On Linux that is a user namespace that
 maps only your uid, so `/`, `/tmp` and `/home` show as owned by 65534, as another account's would.
 `hooks/lib/run_dir.py` then refuses to keep state there and the hooks stay silent, which is right: from
-inside, root and a stranger look the same. Ten of these files came back red for that alone (p-ea81b469fa,
-2026-12-31). `suite_env.py` recognises that place by who owns `/` and what the uid map covers, never by
-whether a case failed, and what needs that state is skipped by name:
+inside, root and a stranger look the same. Nine of these files came back red for that alone
+(p-ea81b469fa, 2026-12-31). There, and only there, they take the plugin from `suite_env.plugin()`: a
+throwaway copy whose `run_dir.py` also takes that uid for root. The run says so in its first line, every
+case still runs, and a real defect still comes back red. A new suite that needs `run_dir.py` does the same.
 
-- the whole run: `adversary-report`, `adversary-writes`, `compact-state`, `handback-verdict`, `slim`,
-  `subagent-gate`, and the `--selftest` of the three below;
-- some cases: 8 of `external-schema`, 6 checks of `claim-surface-carriers`, and in `fast-exit` only
-  "python did not start" for the `mark:` cases (their answers are still compared);
-- the cases 40 of `partner-scope`, because codex cannot start its sandbox inside another one.
+The cases 40 of `partner-scope` were red there for another reason, codex cannot start its sandbox inside
+another one, and are skipped by name: the run outside decides them. The mutation that only they notice is
+skipped with them.
 
-**A skip is not a pass**: the run prints it, and the run outside the sandbox decides. A new suite, or a
-new case, that needs `run_dir.py` says so there. Look at one without a model:
-`codex sandbox -P :workspace -C "$PWD" -- python3 -B test/<suite>.py`. `manifest-checks.py` checks that the
-detector says no on an ordinary host. On macOS the sandbox does not change owners and nothing is skipped.
+Look at one without a model: `codex sandbox -P :workspace -C "$PWD" -- python3 -B test/<suite>.py`.
+`manifest-checks.py` checks that on a host where `/` is root's the suites get the plugin itself, not a
+copy. On macOS and Windows they always do.
 
 ## Temp dirs: `tmp_cleanup.py` and `temp-leak-check.py`
 

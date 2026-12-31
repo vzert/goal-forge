@@ -20,7 +20,7 @@ New in 0.74.0, no predecessor: `--selftest` applies one mutation at a time to a 
 import json, os, re, shutil, signal, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 import tmp_cleanup  # this run's own TMPDIR, removed at exit (p-1a5a4e9828)
-import suite_env  # which cases a sandbox cannot run (p-ea81b469fa)
+import suite_env  # the codex sandbox hides root's uid (p-ea81b469fa)
 from suite_bash import BASH  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -645,7 +645,7 @@ def run_all(plugin, only=None):
         name, fn, want = case
         if name.startswith("40") and not REAL_CODEX:
             return name, "skipped (codex is not installed)", None
-        if name.startswith("40") and suite_env.ROOT_UNMAPPED:
+        if name.startswith("40") and suite_env.OVERFLOW is not None:
             return name, "skipped (sandbox): codex cannot start its sandbox inside another one", None
         tmp = tempfile.mkdtemp(prefix="ps-")
         try:
@@ -689,13 +689,15 @@ MUTATIONS = [
 
 
 def selftest():
-    bad = 0
+    bad = skipped = 0
     for name, rel, old, new, only in MUTATIONS:
         if only == ("40",) and not (REAL_CODEX and sys.platform.startswith("linux")):
             print("%-44s skipped (needs the real codex, on Linux)" % name)
+            skipped += 1
             continue
-        if only == ("40",) and suite_env.ROOT_UNMAPPED:
+        if only == ("40",) and suite_env.OVERFLOW is not None:
             print("%-44s skipped (sandbox): needs case 40" % name)
+            skipped += 1
             continue
         d = tempfile.mkdtemp(prefix="ps-mut-")
         plug = os.path.join(d, "goalspec")
@@ -709,7 +711,7 @@ def selftest():
         red = [n for n, got, want in run_all(plug, only) if want is not None and got != want]
         print("%-44s %s" % (name, "noticed by " + ", ".join(x[:2] for x in red) if red else "NOT NOTICED"))
         bad += not red
-    print("\n%s" % ("OK — every mutation noticed" if not bad else "%d mutation(s) not noticed" % bad))
+    print("\n%s" % ("OK — every mutation noticed" + (", %d skipped" % skipped if skipped else "") if not bad else "%d mutation(s) not noticed" % bad))
     return bad
 
 
@@ -719,12 +721,13 @@ def main():
         return 0
     if "--selftest" in sys.argv:
         return 1 if selftest() else 0
-    bad = 0
+    bad = skipped = 0
     for name, got, want in run_all(PLUGIN):
         ok = want is None or got == want
+        skipped += want is None
         bad += not ok
         print("%-40s %s%s" % (name, got, "" if ok else "   <-- EXPECT FAILED: wanted " + want))
-    print("\n%s" % ("OK — %d cases" % len(CASES) if not bad else "%d case(s) failed" % bad))
+    print("\n%s" % ("OK — %d cases%s" % (len(CASES) - skipped, ", %d skipped" % skipped if skipped else "") if not bad else "%d case(s) failed" % bad))
     return 1 if bad else 0
 
 

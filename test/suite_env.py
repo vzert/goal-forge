@@ -1,20 +1,24 @@
-"""Is this suite running where the directories of root have no owner the hooks can recognise?
+"""Let the suites run where the directories of root have no owner the hooks can recognise.
 
 Inside a user namespace that maps only the caller's uid (the codex sandbox on Linux: bwrap), every file
 of an unmapped account, root included, is reported as owned by the overflow uid (65534). There
 hooks/lib/run_dir.py refuses every state directory, because `/`, `/tmp` and `/home` then look like some
 other account's, and it is right to: from inside, root and a stranger look the same. The hooks that
-keep state fall silent, by design, and the cases that drive them came back red for whoever ran the
-suites there: the external partner, every round (p-ea81b469fa; 10 suites on 2026-12-31).
+keep state fall silent, by design, and nine suites came back red for whoever ran them there: the
+external partner, every round (p-ea81b469fa, 2026-12-31).
 
-So the cases that need that state are SKIPPED there, by name, and say so. A skip is not a pass: the run
-outside the sandbox decides. Nothing in the plugin changes, and nothing here asks whether a case
-failed: the only question is who owns `/`, so a real defect anywhere else is never hidden.
+So there, and only there, plugin() gives the suite a throwaway copy of the plugin in which that one check
+also takes the overflow uid for root, and says so. Every case still runs and every other byte is the
+plugin's, so a real defect still comes back red. The plugin itself does not change: what it does in such a
+place is refuse, and the suites do not test that place's refusal.
 
 Not a suite: the name does not end in `-branches.py`.
 """
 import os
-import sys
+import shutil
+import tempfile
+
+OWNER = "owner_ok = st.st_uid in (os.getuid(), 0)"
 
 
 def root_unmapped(root_uid, overflow_uid, uid_map):
@@ -26,25 +30,34 @@ def root_unmapped(root_uid, overflow_uid, uid_map):
     return bool(rows) and not any(first <= overflow_uid < first + count for first, _, count in rows)
 
 
-def _here():
+def _overflow_here():
+    """-> the overflow uid when root shows as it here, else None."""
     try:
         with open("/proc/sys/kernel/overflowuid") as fh:
             overflow = int(fh.read())
         with open("/proc/self/uid_map") as fh:
             uid_map = fh.read()
-        return root_unmapped(os.lstat("/").st_uid, overflow, uid_map)
+        return overflow if root_unmapped(os.lstat("/").st_uid, overflow, uid_map) else None
     except (OSError, ValueError):  # no /proc: macOS, Windows
-        return False
+        return None
 
 
-ROOT_UNMAPPED = _here()
-SKIPPED = "skipped (sandbox): root's directories have no known owner here"
+OVERFLOW = _overflow_here()
 
 
-def skip_suite():
-    """Call before any case. In such a sandbox, print why and end the run."""
-    if ROOT_UNMAPPED:
-        print("SKIPPED, NOT PASSED: %s. In this sandbox `/` shows an unmapped uid, so the hooks refuse to "
-              "keep state (hooks/lib/run_dir.py) and stay silent, by design. No case ran; run it outside "
-              "the sandbox for a result." % " ".join([os.path.basename(sys.argv[0])] + sys.argv[1:]))
-        sys.exit(0)
+def plugin(path):
+    """-> `path`, or in such a sandbox the copy described above (inside this run's TMPDIR, removed with it)."""
+    if OVERFLOW is None:
+        return path
+    copy = os.path.join(tempfile.mkdtemp(prefix="plugin-"), os.path.basename(path))
+    shutil.copytree(path, copy)
+    target = os.path.join(copy, "hooks", "lib", "run_dir.py")
+    with open(target, encoding="utf-8") as fh:
+        src = fh.read()
+    if src.count(OWNER) != 1:
+        raise SystemExit("suite_env: the owner check of run_dir.py is not where this expects it")
+    with open(target, "w", encoding="utf-8") as fh:
+        fh.write(src.replace(OWNER, OWNER[:-1] + ", %d)" % OVERFLOW))
+    print("(sandbox: root shows as uid %d here, so this runs on a copy of the plugin whose run_dir.py takes "
+          "that uid for root; nothing else differs)" % OVERFLOW)
+    return copy
