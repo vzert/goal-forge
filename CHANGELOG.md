@@ -6,6 +6,26 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.77.2] - 2026-12-27
+
+### Fixed
+
+- **The external partner can review a clone, or another repository** (p-da69e62af2). When the work was in a
+  repository other than the session's, the goal-adversary's hold was recorded for the session's repository, and
+  `external-adversary.sh` answered `NOT RUN` from the clone even when the prompt named only its path. Now
+  the trees of up to 3 other repositories named by absolute path in the subagent's prompt are recorded too. Run
+  the hook from the clone.
+  - They are kept apart and can change one answer only, the refusal that says the hold is of another repository.
+    So a repository the prompt only cites neither blocks a review nor moves it.
+  - An adversary resumed with a message keeps the other repositories its prompt named, unless another adversary
+    is spawned and has not started yet: the resumed one then takes that record, and the hook answers `NOT RUN`
+    from its clone.
+  - When several adversaries are spawned in one message, each with a clone, the hook may still answer `NOT RUN`
+    from a clone that was held: spawn them one at a time. A hold never counts for a clone its prompt did not name.
+  - Not covered: a session started outside any git repository, a path with spaces, a repository named only in a
+    message to a running adversary, and a report of what the reviewer writes in the other repository. As before,
+    a resumed adversary is measured on the repository of the session's directory, not on the worktree its prompt named.
+
 ## [0.77.1] - 2026-12-27
 
 ### Fixed

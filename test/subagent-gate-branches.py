@@ -62,6 +62,15 @@ class Case:
             self.env.pop(k, None)
         os.makedirs(self.env["HOME"], exist_ok=True)
         self.n = 0
+        self.prompt = ""  # what the running agent was asked: the first user message of its transcript
+
+    def spawn(self, prompt, sid=SID):
+        """PreToolUse on the Agent call: the event that carries the prompt, and with it the trees named."""
+        self.prompt = prompt
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "session_id": sid, "cwd": self.repo,
+                   "tool_input": {"subagent_type": "goalspec:goal-adversary", "prompt": prompt}}
+        subprocess.run([BASH, os.path.join(self.plugin, WATCH_REL), "spawn"], input=json.dumps(payload),
+                       capture_output=True, text=True, env=self.env, cwd=self.repo)
 
     def begin(self, sid=SID):
         """SubagentStart of the next round, through the real adversary-writes rail (which hashes
@@ -82,6 +91,7 @@ class Case:
         self.n += 1
         tp = os.path.join(self.tmp, "agent-%d.jsonl" % self.n)
         with open(tp, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": "user", "message": {"role": "user", "content": self.prompt}}) + "\n")
             fh.write(json.dumps({"type": "assistant", "message": {"content": [
                 {"type": "tool_use", "name": "SubagentHandback", "id": "h%d" % self.n,
                  "input": {"message": report}}]}}) + "\n")
@@ -679,6 +689,325 @@ def c40(c):  # an edit BEFORE the round does not make a change during it this se
     return c.partner()
 
 
+# 0.77.2 (p-da69e62af2): the prompt names a clone, or another repository. Every round goes through the real
+# rail: spawn, start, stop, record.
+def cloned(c, prompt="Review {clone}/work.py. Goal-spec: {repo}/.goalspec/checkpoint-x.md", report=H, during=None):
+    clone = os.path.join(c.tmp, "clone")
+    if not os.path.isdir(clone):
+        make_repo(clone, "x = 'clone'\n")
+    c.spawn(prompt.format(clone=clone, repo=c.repo))
+    c.begin()
+    if during:
+        during(clone)
+    c.subagent(report, stop=True)
+    return clone
+
+
+def own_edit(c, clone, ago=-2):
+    """This session's Edit of the clone, on disk and in its transcript (after the last round; ago=60: before
+    the round that comes next)."""
+    p = os.path.join(clone, "work.py")
+    with open(p, "w") as fh:
+        fh.write("x = 'edited'\n")
+    n = c.n  # transcript() numbers its calls with the same counter that names the running agent
+    c.transcript(("Edit", {"file_path": p, "old_string": "a", "new_string": "b"}), ago=ago)
+    c.n = n
+
+
+def c61(c):  # named beside the session's checkpoint: run from the clone
+    return c.partner(cwd=cloned(c), show=True)
+
+
+def c62(c):  # the clone is the only path named
+    return c.partner(cwd=cloned(c, "Review {clone}"), show=True)
+
+
+def c63(c):  # and then the session's own repository is measured too, as before
+    cloned(c, "Review {clone}")
+    return c.partner()
+
+
+def c64(c):  # the hold covers the clone's content only
+    clone = cloned(c)
+    own_edit(c, clone)
+    return c.partner(cwd=clone)
+
+
+def c65(c):  # this session edited the clone during the round
+    return c.partner(cwd=cloned(c, during=lambda clone: own_edit(c, clone)))
+
+
+def c66(c):  # a repository cited in passing changes, during the round and after it: this review stands
+    clone = cloned(c, during=lambda clone: own_edit(c, clone))
+    with open(os.path.join(clone, "more.py"), "w") as fh:
+        fh.write("y = 1\n")
+    return c.partner()
+
+
+def c67(c):  # the session's repository changes after the hold: the clone's review stands
+    clone = cloned(c)
+    c.write("work.py", "x = 5\n")
+    c.transcript(("Edit", {"file_path": os.path.join(c.repo, "work.py"), "old_string": "a", "new_string": "b"}), ago=-2)
+    return c.partner(cwd=clone) + "," + c.partner()
+
+
+def c68(c):  # a break is a break there too
+    return c.partner(cwd=cloned(c, report=B))
+
+
+def c69(c):  # a later round that does not name it: that hold is not of the clone
+    clone = cloned(c)
+    c.begin()
+    c.subagent(H, stop=True)
+    return c.partner(cwd=clone)
+
+
+def c70(c):  # a repository that holds Claude Code's config directory, or sits in it: every prompt names a
+    # transcript there
+    home = make_repo(os.path.join(c.tmp, "dot"), "x = 'home'\n")
+    c.env["CLAUDE_CONFIG_DIR"] = os.path.join(home, ".claude")
+    plugin = make_repo(os.path.join(home, ".claude", "plugins", "p"), "x = 'plugin'\n")
+    cloned(c, "Review {repo}/work.py. Transcript: %s/work.py, %s/work.py" % (home, plugin))
+    return c.partner(cwd=home) + "," + c.partner(cwd=plugin)
+
+
+def c71(c):  # `record` killed while it hashes the clone: the session's own hold is already written, and the
+    # clone's review runs with the notice that its content is not known
+    bindir = os.path.join(c.tmp, "cutbin")
+    os.makedirs(bindir)
+    with open(os.path.join(bindir, "git"), "w") as fh:
+        fh.write('#!/bin/bash\ncase " $* " in *"/clone ls-files -z -m "*) kill -9 $PPID; exit 1 ;; esac\n'
+                 'exec %s "$@"\n' % shutil.which("git"))
+    os.chmod(os.path.join(bindir, "git"), 0o755)
+
+    def cut(clone):
+        c.env = dict(c.env, PATH=bindir + os.pathsep + c.env["PATH"])
+    path = c.env["PATH"]
+    clone = cloned(c, during=cut)
+    c.env["PATH"] = path
+    told = glob.glob(os.path.join(c.tmp, "state", "**", "handback-verdicts"), recursive=True)
+    return c.partner() + "," + c.partner(cwd=clone) + ("" if told else "+no-reminder")
+
+
+def c72(c):  # the same agent goes on after its first stop (no new start) and ends in a break
+    clone = cloned(c)
+    c.n -= 1
+    c.subagent(B, stop=True)
+    return c.partner(cwd=clone)
+
+
+def resumed(c, clone, report=H):
+    """The agent of the last round, resumed with a message: SubagentStart again, no spawn."""
+    c.n -= 1
+    c.begin()
+    c.subagent(report, stop=True)
+    return clone
+
+
+def c73(c):  # break on the clone, fixed, the same agent resumed and holds: the usual delta round
+    clone = cloned(c, report=B)
+    own_edit(c, clone)
+    return c.partner(cwd=resumed(c, clone))
+
+
+def c74(c):  # and an edit after that second hold still blocks
+    clone = resumed(c, cloned(c))
+    own_edit(c, clone)
+    return c.partner(cwd=clone)
+
+
+def c75(c):  # a resumed round that no longer knows of the clone: the first round's hold is not reused
+    clone = cloned(c)
+    own_edit(c, clone, ago=60)
+    for fp in glob.glob(os.path.join(c.tmp, "state", "**", "*.fp"), recursive=True):
+        os.remove(fp)
+    return c.partner(cwd=resumed(c, clone))
+
+
+def c76(c):  # the prompt names no tree; the session moves to a worktree and resumes the agent there: that is
+    # the tree held, not the one of the first round
+    wt = worktree(c, "wt", "x = 1\n")
+    cloned(c, "Review the work in this directory", report=B)
+    with open(os.path.join(wt, "work.py"), "w") as fh:
+        fh.write("x = 'fixed'\n")
+    c.repo, main = wt, c.repo
+    resumed(c, wt)
+    c.repo = main
+    return c.partner(cwd=wt, show=True)
+
+
+def c77(c):  # the first round named a worktree, removed since: the resumed hold is of this repository, and an
+    # edit after it blocks
+    wt = worktree(c, "wt", "x = 'wt'\n")
+    cloned(c, "Review " + wt + "/work.py", report=B)
+    git(c.repo, "worktree", "remove", "--force", wt)
+    resumed(c, wt)
+    first = c.partner()
+    own_edit(c, c.repo)
+    return first + "," + c.partner()
+
+
+def c78(c, empty=False):  # the clone is removed before the agent is resumed, and another is made at its path afterwards
+    clone = cloned(c, report=B)
+    os.rename(clone, clone + "-gone")  # not rmtree: git's object files are read-only on Windows
+    if empty:
+        os.makedirs(clone)
+    resumed(c, clone)
+    if empty:
+        os.rmdir(clone)
+    make_repo(clone, "x = 'another'\n")
+    return c.partner(cwd=clone) + "," + c.partner()
+
+
+def nested(c, edit=None):
+    """The work is in a repository nested in the project; the session sits in it and its prompt also names the
+    project's goal-spec. The partner is run from the project."""
+    with open(os.path.join(c.repo, ".gitignore"), "a") as fh:
+        fh.write("app/\n")
+    app, project = make_repo(os.path.join(c.repo, "app"), "x = 'app'\n"), c.repo
+    c.repo = app
+    c.spawn("Review %s/work.py. Goal-spec: %s/.goalspec/checkpoint-x.md" % (app, project))
+    c.begin()
+    c.subagent(H, stop=True)
+    c.repo = project
+    if edit:
+        own_edit(c, os.path.join(project, edit) if edit != "." else project)
+    return c.partner(show=True)
+
+
+def c80(c):  # the nested repository is what was held, so it is what the partner reviews
+    return nested(c)
+
+
+def c81(c):  # the work edited after the hold blocks
+    return nested(c, "app")
+
+
+def c82(c):  # the project edited after it does not
+    return nested(c, ".")
+
+
+def c83(c):  # and a nested repository the prompt names is held when the session sits in the project
+    with open(os.path.join(c.repo, ".gitignore"), "a") as fh:
+        fh.write("app/\n")
+    app = make_repo(os.path.join(c.repo, "app"), "x = 'app'\n")
+    c.spawn("Review %s/work.py" % app)
+    c.begin()
+    c.subagent(H, stop=True)
+    return c.partner(cwd=app)
+
+
+def c84(c):  # over random histories, the clones on record change no answer but "not this repository"
+    out = subprocess.run([sys.executable, "-c", INVARIANT, os.path.join(c.plugin, "hooks", "lib"), c.tmp],
+                         capture_output=True, text=True, env=dict(c.env, PYTHONUTF8="1"))
+    return out.stdout.strip() or "error: " + out.stderr[-200:]
+
+
+def c85(c, first="A", ends=("B", "A")):
+    """Two adversaries spawned in one message, one per clone, before either starts: a hold counts for no clone but
+    the one its own prompt named. The reviewer of A holds, the reviewer of B breaks."""
+    A, B_ = make_repo(os.path.join(c.tmp, "A"), "x = 'A'\n"), make_repo(os.path.join(c.tmp, "B"), "x = 'B'\n")
+    ask = {"A": "Review %s/work.py" % A, "B": "Review %s/work.py" % B_}
+    c.spawn(ask["A"])
+    c.spawn(ask["B"])
+    order = [first, "B" if first == "A" else "A"]
+    for i in range(2):  # the first to start takes the record of the second spawn
+        c.n = i
+        c.begin()
+    for who in ends:
+        c.n, c.prompt = order.index(who), ask[who]
+        c.subagent(H if who == "A" else B, stop=True)
+    return "A:%s B:%s own:%s" % (c.partner(cwd=A), c.partner(cwd=B_), c.partner())
+
+
+def c87(c, long=("A1", "A2")):
+    """The two spawn hooks at the same moment: both have the file they write open before either writes. The first
+    prompt names `long`, the second B1. The reviewer of B1 starts, and holds: nothing of the first prompt may be
+    in its record, and the session's own repository is still held."""
+    bindir, sync = os.path.join(c.tmp, "syncbin"), os.path.join(c.tmp, "sync")
+    os.makedirs(bindir)
+    os.makedirs(sync)
+    with open(os.path.join(bindir, "grep"), "w") as fh:  # `grep .` is what writes the record
+        fh.write('#!/bin/bash\n[ "$*" = "." ] || exec %s "$@"\ndata=$(cat); : > "$SYNC/$WHO.open"\n'
+                 'for _ in $(seq 200); do [ -e "$SYNC/$WAIT" ] && break; sleep .05; done\n'
+                 'printf "%%s\\n" "$data"\n' % shutil.which("grep"))
+    os.chmod(os.path.join(bindir, "grep"), 0o755)
+    where = {n: make_repo(os.path.join(c.tmp, n), "x = '%s'\n" % n) for n in long + ("B1",)}
+    ask = [" ".join("Review %s/work.py" % where[n] for n in names) for names in (long, ("B1",))]
+    procs = []
+    for who, wait, prompt in (("first", "second.open", ask[0]), ("second", "first.done", ask[1])):
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "session_id": SID, "cwd": c.repo,
+                   "tool_input": {"subagent_type": "goalspec:goal-adversary", "prompt": prompt}}
+        procs.append(subprocess.Popen(
+            [BASH, os.path.join(c.plugin, WATCH_REL), "spawn"], stdin=subprocess.PIPE, text=True, cwd=c.repo,
+            env=dict(c.env, PATH=bindir + os.pathsep + c.env["PATH"], SYNC=sync, WHO=who, WAIT=wait)))
+        procs[-1].stdin.write(json.dumps(payload))
+        procs[-1].stdin.close()
+    procs[0].wait()
+    open(os.path.join(sync, "first.done"), "w").close()
+    procs[1].wait()
+    c.prompt = ask[1]
+    c.begin()
+    c.subagent(H, stop=True)
+    return " ".join("%s:%s" % (n, c.partner(cwd=where[n])) for n in long + ("B1",)) + " own:" + c.partner()
+
+
+# gate() on the same history with and without its `foreign` lines; git and the transcript are stubbed.
+INVARIANT = r"""
+import json, os, random, sys
+sys.path.insert(0, sys.argv[1])
+import subagent_gate as g
+D = os.path.join(sys.argv[2], "inv")
+P = {k: os.path.join(D, *k.split("/")) for k in ("repo", "wt", "repo/app", "clone", "other")}
+for p in P.values():
+    os.makedirs(p, exist_ok=True)
+P = list(P.values())
+COMMON = dict(zip(P, "RRACO"))
+now, own = {}, [None]
+g.repo_root = lambda p: p if p in COMMON else None
+g._common_dir = COMMON.get
+g.content_hash = lambda r, store=None: now[r]
+g.changed_paths = lambda *a: ["work.py"]
+g.own_changes = lambda *a: own[0]
+g.run_dir.ensure = lambda *a: D
+g._store = lambda snap: None
+rnd = random.Random(7)
+
+
+def ask(lines, here):
+    with open(os.path.join(D, g.ROUNDS), "w") as fh:
+        fh.write("".join(json.dumps(l) + "\n" for l in lines))
+    return g.gate("s", here)
+
+
+opened, bad = 0, []
+for _ in range(1500):
+    lines = []
+    for i in range(rnd.randint(1, 2)):
+        a, v = "a%d" % rnd.randint(1, 2), rnd.choice(["hold", "hold", "hold", "break", "hold-moved"])
+        trees = [rnd.choice(P)] if rnd.random() < .6 else rnd.sample(P[:2], rnd.randint(1, 2))
+        also = [p for p in rnd.sample(P, rnd.randint(1, 3)) if COMMON[p] != COMMON[trees[0]]] if v != "break" else []
+        lines.append({"ts": "t", "agent": a, "verdict": "break" if v == "break" else "hold", "pending": True})
+        if also:
+            lines.append({"agent": a, "foreign": {p: {"cut": True} for p in also}})
+        if rnd.random() < .08:
+            continue
+        lines.append({"ts": "t", "agent": a, "verdict": v, "trees": {t: rnd.choice(["1", "1", "2", None]) for t in trees}})
+        if also and rnd.random() < .9:
+            lines.append({"agent": a, "foreign": {p: rnd.choice([{"held": "1"}, {"held": "2"}, {"held": "1", "moved": True}]) for p in also}})
+    now.update({p: rnd.choice(["1", "1", "2"]) for p in P})
+    own[0] = rnd.choice([{"x"}, set(), None])
+    here = rnd.choice(P)
+    without, got = ask([l for l in lines if "foreign" not in l], here), ask(lines, here)
+    if without == got:
+        continue
+    if without[0] or len(without) > 2 or "with a path in" not in without[1] and "absolute path in" not in without[1]:
+        bad.append((lines, here, without, got))
+    opened += got[0]
+print("same but for %s refusals" % ("some" if opened else "no") if not bad else "%d other answers changed" % len(bad))
+"""
+
+
 CASES = [
     ("01-no-subagent-round-blocks", c01, "block"),
     ("02-hold-same-tree-runs", c02, "run"),
@@ -740,6 +1069,35 @@ CASES = [
     ("58-quoted-dir-with-blank-blocks", c58, "block"),
     ("59-brace-group-cd-other-repo-runs", c59, "run+notice"),
     ("60-run-in-keeps-project-round-cap", c60, "run-in:x = 'wt',block+version"),
+    ("61-named-clone-runs", c61, "run"),
+    ("62-only-the-clone-named-runs", c62, "run"),
+    ("63-only-the-clone-named-own-repo-runs", c63, "run"),
+    ("64-clone-edited-after-hold-blocks", c64, "block"),
+    ("65-clone-edited-during-round-blocks", c65, "block"),
+    ("66-cited-repo-changes-own-review-runs", c66, "run"),
+    ("67-own-repo-changes-clone-review-runs", c67, "run,block"),
+    ("68-break-on-clone-blocks", c68, "block"),
+    ("69-later-round-not-naming-it-blocks", c69, "block"),
+    ("70-config-dir-repo-not-recorded-blocks", c70, "block,block"),
+    ("71-cut-on-the-clone-keeps-own-hold", c71, "run,run+cut"),
+    ("72-second-stop-with-a-break-blocks", c72, "block"),
+    ("73-resumed-after-break-on-clone-runs", c73, "run"),
+    ("74-edit-after-resumed-hold-blocks", c74, "block"),
+    ("75-older-hold-on-clone-not-reused-blocks", c75, "block"),
+    ("76-resumed-in-another-tree-runs-there", c76, "run"),
+    ("77-resumed-after-worktree-removed", c77, "run,block"),
+    ("78-clone-gone-at-resume-not-held", c78, "block,run"),
+    ("79-empty-dir-at-resume-not-held", lambda c: c78(c, empty=True), "block,run"),
+    ("80-held-nested-repo-project-named-runs-there", c80, "run-in:x = 'app'"),
+    ("81-nested-work-edited-project-named-blocks", c81, "block"),
+    ("82-project-edited-nested-held-runs-there", c82, "run-in:x = 'app'"),
+    ("83-named-nested-repo-runs", c83, "run"),
+    ("84-clones-change-only-that-refusal", c84, "same but for some refusals"),
+    ("85-two-at-once-hold-not-crossed", c85, "A:block B:block own:run"),
+    ("86-two-at-once-other-start-order", lambda c: c85(c, first="B"), "A:block B:block own:run"),
+    ("87-spawned-at-the-same-moment", c87, "A1:block A2:block B1:run own:run"),
+    ("88-same-moment-longer-name", lambda c: c87(c, ("a-clone-with-a-longer-name",)),
+     "a-clone-with-a-longer-name:block B1:run own:run"),
 ]
 
 MUTATIONS = [
@@ -753,9 +1111,9 @@ MUTATIONS = [
     ("hash stores objects in the repo", GATE_REL, "GIT_OBJECT_DIRECTORY=store, ", ""),
     ("verdict not written before hashing", GATE_REL, '"verdict": verdict, "pending": True}) + "\\n")',
      '"verdict": verdict, "pending": True}) + "\\n") if False else None'),
-    ("cut hold blocks", GATE_REL, "    if last.get(\"pending\"):\n        # Fail-open", "    if False:\n        # Fail-open"),
-    ("full line does not supersede pending", GATE_REL, "                if not r.get(\"pending\"):\n                    # The full",
-     "                if False:\n                    # The full"),
+    ("cut hold blocks", GATE_REL, "    if last.get(\"pending\"):\n        return True, cut", "    if False:\n        return True, cut"),
+    ("full line does not supersede pending", GATE_REL, "                else:\n                    # The full",
+     "                elif False:\n                    # The full"),
     ("nested repository not added", GATE_REL, '        nested = any(p.endswith(b"/")', '        nested = False and any(p.endswith(b"/")'),
     ("off switch ignored", GATE_REL, 'os.environ.get("GOAL_ADVERSARY_AFTER_SUBAGENT", "1") == "0"', "False"),
     ("malformed recorded as break", GATE_REL, '    if verdict not in ("hold", "break"):\n        return',
@@ -779,7 +1137,7 @@ MUTATIONS = [
     ("failed edits counted", GATE_REL, "            if tid in failed:\n                continue", "            pass"),
     ("heredoc not stripped", GATE_REL, "    return _QUOTED.sub(keep, _HEREDOC.sub(\" \", cmd))", "    return _QUOTED.sub(keep, cmd)"),
     ("quoted not stripped", GATE_REL, "    return _QUOTED.sub(keep, _HEREDOC.sub(\" \", cmd))", "    return _HEREDOC.sub(\" \", cmd)"),
-    ("record never called", HBV_REL, "        subagent_gate.record(", "        (lambda *a: None)("),
+    ("record never called", HBV_REL, "        finish = subagent_gate.record(", "        finish = (lambda *a: None)("),
     ("during-round never attributed", GATE_REL, "    if own is None or own:\n        return []", "    if True:\n        return []"),
     ("during-round own writes ignored", GATE_REL, "    if own is None or own:\n        return []",
      "    if own is None:\n        return []"),
@@ -807,6 +1165,28 @@ MUTATIONS = [
      '        while i < len(words) and words[i] in ("}", "!",'),
     ("cap read where RUN-IN moved", EXT_REL, 'cap "$RUN_FROM" "$REVIEW_REPO"', 'cap "$(pwd)" "$REVIEW_REPO"'),
     ("cap refusal names no version", EXT_REL, '      [ -f "$GATE_PY" ] && CAP_WHY="$CAP_WHY [$(', '      false && CAP_WHY="$CAP_WHY [$('),
+    ("clone not recorded", WATCH_REL, "        ALSO_N=$((ALSO_N + 1))\n", "        ALSO=\"\"\n"),
+    ("clone counts as an own tree", WATCH_REL, '= "$MINE" ]; then', '= "$MINE" ] && false; then'),
+    ("clone lost at stop", WATCH_REL, "\nALSO=$(grep '^also ' \"$SNAP\" 2>/dev/null || true)", '\nALSO=""'),
+    ("config dir recorded", WATCH_REL, '        case "$CFG/" in "$_real"/*) continue ;; esac\n', ""),
+    ("repo inside config dir recorded", WATCH_REL, '        [ -n "$CFG" ] && case "$_real/" in "$CFG"/*) continue ;; esac\n', ""),
+    ("resumed agent forgets the clone", WATCH_REL, "  elif [ -f \"$SNAP\" ]; then", "  elif false; then"),
+    ("resumed agent keeps the old root", WATCH_REL, "  elif [ -f \"$SNAP\" ]; then\n",
+     "  elif [ -f \"$SNAP\" ]; then\n    ROOTS=$(sed -n 's/^root //p' \"$SNAP\" 2>/dev/null || true)\n"),
+    ("hold counted for another prompt's clone", GATE_REL, "    if not mark or \"for \" + mark not in named:", "    if False:"),
+    ("spawn records share a temp file", WATCH_REL, '> "$TARGETS.tmp.$$" 2>/dev/null && mv -f "$TARGETS.tmp.$$"',
+     '> "$TARGETS.tmp" 2>/dev/null && mv -f "$TARGETS.tmp"'),
+    ("missing clone held", GATE_REL, "    return [r for r in named if tops[r] and", "    return named\n    return [r for r in named if tops[r] and"),
+    ("clone judged before the held tree", GATE_REL, "        held = held_elsewhere(here, trees)\n",
+     "        held = None if here in foreign.get(last.get(\"agent\"), {}) else held_elsewhere(here, trees)\n"),
+    ("reminder written after the clones", HBV_REL, "        finish = subagent_gate.record(sid, data.get(\"agent_id\"), rec[\"verdict\"], data.get(\"cwd\") or \"\", tp)\n",
+     "        finish = subagent_gate.record(sid, data.get(\"agent_id\"), rec[\"verdict\"], data.get(\"cwd\") or \"\", tp)\n        finish and finish()\n"),
+    ("cut clone record not told", GATE_REL, '        if f.get("cut"):', "        if False:"),
+    ("older hold on a clone reused", GATE_REL, '                    foreign.pop(r.get("agent"), None)', "                    pass"),
+    ("clone moved during round ignored", GATE_REL, '        if f.get("moved"):', "        if False:"),
+    ("clone judged on the own trees", GATE_REL, '                      {here: f.get("held")}, snap)', '                      last.get("trees") or {}, snap)'),
+    ("clone hashed before the own record", GATE_REL, "    trees = {r: content_hash(r, store) for r in roots}\n",
+     "    [content_hash(r, store) for r in also]\n    trees = {r: content_hash(r, store) for r in roots}\n"),
     ("version note dropped", GATE_REL, '            why += " [%s]" % version_note()', "            pass"),
 ]
 
@@ -818,7 +1198,8 @@ def suite(plugin, first_miss=False):
     rows = []
     # Windows has no mode bits: a chmod 000 file is still readable there. Shown, never dropped.
     nt_skip = {"19": "mode bits", "29": "mode bits", "42": "a bash git on PATH",
-               "43": "a bash git on PATH", "44": "a bash git on PATH"} if os.name == "nt" else {}
+               "43": "a bash git on PATH", "44": "a bash git on PATH",
+               "71": "a bash git on PATH", "87": "a bash grep on PATH", "88": "a bash grep on PATH"} if os.name == "nt" else {}
     for name, fn, want in CASES:
         if name[:2] in nt_skip:
             rows.append((name, "skipped (windows): " + nt_skip[name[:2]], "skipped (windows): " + nt_skip[name[:2]]))
