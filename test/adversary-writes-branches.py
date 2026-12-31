@@ -20,6 +20,7 @@ it. 01 is the control that keeps this from being a mere dirty-tree detector.
 """
 import argparse, datetime, json, os, stat, subprocess, sys, tempfile, time
 import tmp_cleanup  # this run's own TMPDIR, removed at exit (p-1a5a4e9828)
+import suite_env  # the codex sandbox hides root's uid (p-ea81b469fa)
 from suite_bash import BASH  # noqa: E402 — Git Bash on Windows, plain "bash" elsewhere
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import expected_check  # noqa: E402 — the --expected check every --compare suite shares
@@ -28,11 +29,11 @@ import expected_check  # noqa: E402 — the --expected check every --compare sui
 os.environ.pop("CLAUDE_CONFIG_DIR", None)
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_HOOK = os.path.join(REPO, "plugins", "goalspec", "hooks", "watch-adversary-writes.sh")
+PLUGIN = suite_env.plugin(os.path.join(REPO, "plugins", "goalspec"))
+DEFAULT_HOOK = os.path.join(PLUGIN, "hooks", "watch-adversary-writes.sh")
 # The SessionEnd half of the run directory (0.62.0). Always the current one: --compare swaps the
 # watcher, and the cleanup cases build their own directories, so they never depend on it.
-CLEANUP_HOOK = os.path.join(REPO, "plugins", "goalspec", "hooks", "cleanup-run-dir.sh")
-PLUGIN = os.path.join(REPO, "plugins", "goalspec")
+CLEANUP_HOOK = os.path.join(PLUGIN, "hooks", "cleanup-run-dir.sh")
 
 GIT = ["git", "-c", "user.email=suite@example.invalid", "-c", "user.name=suite"]
 
@@ -539,7 +540,7 @@ def run_case(hook, workdir, name, mutate, agent_type, skip_start, tmp=None, sess
     env["LOCALAPPDATA"] = env["XDG_STATE_HOME"]  # what run_dir reads on Windows
     env["HOME"] = os.path.join(tmp, "home")  # the fallback state directory, never the real one
     env["USERPROFILE"] = env["HOME"]  # what python reads as ~ on Windows
-    env["CLAUDE_PLUGIN_ROOT"] = os.path.join(REPO, "plugins", "goalspec")  # where a copied hook finds hooks/lib
+    env["CLAUDE_PLUGIN_ROOT"] = PLUGIN  # where a copied hook finds hooks/lib
     # Transcripts are read (0.65.0): never the real ones, whatever this machine has set.
     env["CLAUDE_CONFIG_DIR"] = os.path.join(tmp, "home", ".claude")
     kw = {"agent_type": agent_type} if agent_type else {}

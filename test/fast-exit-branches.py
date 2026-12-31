@@ -15,10 +15,11 @@ nothing here runs them.
 """
 import json, os, shutil, subprocess, sys, tempfile
 import tmp_cleanup  # this run's own TMPDIR, removed at exit (p-1a5a4e9828)
+import suite_env  # the codex sandbox hides root's uid (p-ea81b469fa)
 from suite_bash import BASH  # noqa: E402 — Git Bash on Windows, plain "bash" elsewhere
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLUGIN = os.path.join(REPO, "plugins", "goalspec")
+PLUGIN = suite_env.plugin(os.path.join(REPO, "plugins", "goalspec"))
 TMP = tempfile.mkdtemp(prefix="fast-exit-branches-")
 WIN = os.name == "nt"
 

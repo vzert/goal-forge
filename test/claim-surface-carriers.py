@@ -72,6 +72,7 @@ Presence only, as everywhere in this file.
 
 import json
 import tmp_cleanup  # this run's own TMPDIR, removed at exit (p-1a5a4e9828)
+import suite_env  # the codex sandbox hides root's uid (p-ea81b469fa)
 from suite_bash import BASH  # noqa: E402 — Git Bash on Windows, plain "bash" elsewhere
 import os
 import re
@@ -80,7 +81,7 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-P = os.path.join(REPO, "plugins", "goalspec")
+P = suite_env.plugin(os.path.join(REPO, "plugins", "goalspec"))
 
 SKILL = os.path.join(P, "skills", "goalspec", "SKILL.md")
 # 0.69.0: the skill is a short page plus one file per step, read at that step. A rule may live in any
@@ -1045,7 +1046,7 @@ def selftest():
         shutil.rmtree(root, ignore_errors=True)
         shutil.copytree(os.path.join(REPO, "plugins"), os.path.join(root, "plugins"))
         os.makedirs(os.path.join(root, "test"))
-        for name in ("claim-surface-carriers.py", "tmp_cleanup.py", "suite_bash.py"):  # the copy imports both
+        for name in ("claim-surface-carriers.py", "tmp_cleanup.py", "suite_bash.py", "suite_env.py"):  # the copy imports them
             shutil.copy(os.path.join(REPO, "test", name), os.path.join(root, "test"))
         shutil.copy(os.path.join(REPO, "README.md"), root)
         return root
