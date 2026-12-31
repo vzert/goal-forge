@@ -599,16 +599,21 @@ any other trigger.
 repro: the command or steps that show it. root: a short kebab-case name of the root cause, the same
 words each time you meet the same root.
 written_rule: the severity rule above that makes this finding MINOR, when one of these two does.
-stale_figure: a figure in the record moved and its current value still meets its criterion; fill
-claimed_value (as written), current_value (as you re-derived it) and criterion_still_met.
-pending_decision: a decision of the human that has not been asked yet while the action it governs has
-not happened; fill pending_decision_text (the decision, quoted) and governed_action_happened. Fill
-those fields with what you found whatever the rule: leave the two values empty when the finding is
+stale_figure: a figure of the live goal-spec or the coverage table moved and its current value still
+meets its criterion; fill claimed_value (as written), current_value (as you re-derived it),
+figure_place (goal_spec_or_coverage_table, or elsewhere when a README, a CHANGELOG, a report or any
+other text says it) and criterion_still_met. pending_decision: a decision of the human that this run
+will still ask, while the action it governs has not happened; fill pending_decision_text (the
+decision, quoted), governed_action_happened and human_ask: still_to_come (the run goes on and will
+ask it), missed (the run ended, moved on, or left it to another session with no ask) or
+not_for_the_human (an agent could decide or do it). Fill those fields with what you found whatever the rule: leave the two values empty when the finding is
 not about a figure, and the decision empty when it is not about one. rule_exception: shown_to_human
 (the figure was shown to a human to obtain a decision), criterion_threshold (the figure is the
 threshold of the criterion), claims_action_happened (the text says something was done, asked or
 authorized and it was not), or none.
-relation and previous: how this round relates to the earlier findings listed below, if any. With none
+relation and previous: how this round relates to the earlier findings listed below, if any.
+unresolved: this finding IS one of them, still open (its id goes in previous_id). by_fix: the fix
+created it. late: it was already there and was not reported. new_scope: work added since. With none
 listed, relation is first_round, previous_id is empty and previous is an empty list.
 criterion: the success criterion it breaks, or none. introduced_by_change: true when the change under
 review caused it. attacks: every angle you were given or chose, with its outcome."

@@ -17,9 +17,9 @@ version bump are never delivered to already-installed users.
 
 ### Added
 
-- **Two rules the prompt already had now reach the severity the hook computes**: a stale figure of the record whose
-  current value still meets its criterion, and a decision of the human not asked yet while its action has not
-  happened. The JSON answer had no field for them, and the hook counted findings the partner itself titled
+- **Two rules the prompt already had now reach the severity the hook computes**: a stale figure of the live
+  goal-spec or the coverage table whose current value still meets its criterion, and a decision of the human that the
+  run will still ask while its action has not happened. The JSON answer had no field for them, and the hook counted findings the partner itself titled
   "MINOR: ..." (100 of 1,046 blocking ones in that month, for these and other reasons). Every field of the rule must
   agree; a finding about the work, or `unsafe`, is never lowered this way.
 - **From the second round of a cycle the partner is told what blocked the earlier ones** and says whether each is
@@ -27,7 +27,7 @@ version bump are never delivered to already-installed users.
   it off.
 
 What to expect: slightly fewer rounds, not many. Estimated from 160 findings read one by one, the two rules take the
-cycles that reach a hold from 22 % to 25-26 %; most of what the partner blocks is a true defect. Several wrong fields
+cycles that reach a hold from 22 % to 24-26 %; most of what the partner blocks is a true defect. Several wrong fields
 that agree can still lower a finding, and whether being told its earlier findings narrows what the partner looks at is
 not measured.
 

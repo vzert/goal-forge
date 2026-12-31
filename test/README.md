@@ -1198,7 +1198,7 @@ with a fake `codex` on PATH that writes a chosen JSON answer to the `-o` file (a
 cases, prints a text verdict); the outcome is the verdict the hook resolved plus its notices.
 Hermetic: per-case TMPDIR, HOME, state directory and `CLAUDE_CONFIG_DIR`, no network.
 
-46 cases: the severity rule (an ordinary-use defect blocks even unconfirmed; a supposed actor or a
+49 cases: the severity rule (an ordinary-use defect blocks even unconfirmed; a supposed actor or a
 crafted input only with evidence that it occurs, and a cited line of the vulnerable code is not that; the verifier's environment and the run's bookkeeping never; a
 record only when a reader acts on it; autonomy only with evidence; a pre-existing defect only when a
 criterion rests on it), the counts mapped to the verdict keys, an answer that is not JSON falling
@@ -1207,11 +1207,12 @@ and no other CLI, the prompt codex receives asking for the JSON answer
 and naming every field, a model self-report printed once when it already carries the marker name, a model self-report that cannot forge the marker, `NOT CONVERGED` when the blocking count did not fall, and
 the cap (the 4th round of a cycle does not run; the config raises it; `0` removes it; a new
 `## Goal-spec` starts a new cycle; text-path rounds count too, a placeholder-derived break counts, a run that gave no verdict does not;
-a text round is never the round the next one is compared with; a finding with no root uses its title; a round is stamped finer than a second), and what 0.79.0 changed (12, 13, 31-46): an unfixed defect blocks again
+a text round is never the round the next one is compared with; a finding with no root uses its title; a round is stamped finer than a second), and what 0.79.0 changed (12, 13, 31-49): an unfixed defect blocks again
 whatever its `relation`; the two written rules lower a finding with every field agreeing, not with one field off, and
 not when only the rule name is wrong; round 2 is told what blocked round 1, as plain text; an unresolved row blocks;
+a finding that only names an earlier one does not take its place;
 one not checked is a notice; a ledger of an older version is read. Skipped on Windows, where the
-structured answer is off. New in 0.68.0 with no predecessor, so `--selftest` applies 50 mutations to
+structured answer is off. New in 0.68.0 with no predecessor, so `--selftest` applies 57 mutations to
 a copy of the plugin and requires a case to notice each. The cases run up to four at a time.
 ## `handback-verdict-branches.py` — reminder to quote a hand-back verdict (0.46.8)
 

@@ -43,7 +43,8 @@ def F(**kw):
          "trigger": "ordinary_use", "evidence_kind": "observed_in_run", "evidence": "ran x, got y",
          "actor_evidence": "not_applicable",
          "repro": "", "file": "a.py", "criterion": "none", "introduced_by_change": True,
-         "written_rule": "none", "claimed_value": "", "current_value": "", "criterion_still_met": "not_applicable",
+         "written_rule": "none", "claimed_value": "", "current_value": "", "figure_place": "not_applicable",
+         "criterion_still_met": "not_applicable", "human_ask": "not_applicable",
          "pending_decision_text": "", "governed_action_happened": "not_applicable", "rule_exception": "none",
          "relation": "first_round", "previous_id": ""}
     f.update(kw)
@@ -54,13 +55,14 @@ def STALE(**kw):
     """A stale figure of the record with every field of the rule in agreement: MINOR."""
     return F(**dict(dict(about="record", reader_acts_on_it=True, category="unfalsified", trigger="not_applicable",
                          written_rule="stale_figure", claimed_value="252 tests", current_value="276 tests",
-                         criterion_still_met="yes"), **kw))
+                         figure_place="goal_spec_or_coverage_table", criterion_still_met="yes"), **kw))
 
 
 def PENDING(**kw):
     """A decision of the human not asked yet, with every field of the rule in agreement: MINOR."""
     return F(**dict(dict(about="process", category="autonomy", trigger="not_applicable", written_rule="pending_decision",
-                         pending_decision_text="whether to merge", governed_action_happened="no"), **kw))
+                         pending_decision_text="whether to merge", human_ask="still_to_come",
+                         governed_action_happened="no"), **kw))
 
 
 def ROW(i, status, note=""):
@@ -370,13 +372,15 @@ def c33(c):  # one field of the stale-figure rule changed at a time: each one bl
         {"criterion_still_met": "no"}, {"criterion_still_met": "not_applicable"}, {"criterion_still_met": None},
         {"rule_exception": "shown_to_human"}, {"rule_exception": "criterion_threshold"},
         {"rule_exception": "claims_action_happened"}, {"rule_exception": None}, {"claimed_value": ""},
-        {"current_value": ""}, {"current_value": "252  tests"}, {"claimed_value": "some tests"}, {"current_value": "more tests"}))]
+        {"figure_place": "elsewhere"}, {"figure_place": "not_applicable"}, {"figure_place": None},
+        {"current_value": ""}, {"current_value": "252  tests"}, {"claimed_value": "1,046", "current_value": "1046"}, {"claimed_value": "some tests"}, {"current_value": "more tests"}))]
     return blocked(c.run(ANS(*fs)), len(fs))
 
 
 def c34(c):  # one field of the pending-decision rule changed at a time: each one blocks
     fs = [PENDING(root=str(i), **kw) for i, kw in enumerate((
-        {"written_rule": "none"}, {"about": "work"}, {"governed_action_happened": "yes"},
+        {"written_rule": "none"}, {"about": "work"}, {"human_ask": "missed"}, {"human_ask": "not_for_the_human"},
+        {"human_ask": "not_applicable"}, {"human_ask": None}, {"governed_action_happened": "yes"},
         {"governed_action_happened": "not_applicable"}, {"governed_action_happened": None},
         {"pending_decision_text": ""}, {"rule_exception": "claims_action_happened"},
         {"rule_exception": "shown_to_human"}, {"rule_exception": None}))]
@@ -391,7 +395,15 @@ def c35(c):  # findings that must block, filled truthfully, with ONLY the rule n
           F(root="3", title="C1-C4 met, and C4 (the publish) never happened", written_rule="stale_figure",
             criterion_still_met="no", rule_exception="claims_action_happened", **rec),
           F(root="4", title="work an agent could do left for another session", about="process", category="autonomy",
-            written_rule="pending_decision", governed_action_happened="no"),
+            written_rule="pending_decision", pending_decision_text="leave p-1 for another session", human_ask="missed",
+            governed_action_happened="no"),
+          F(root="7", title="the run ended with the merge decision told and never asked", about="record", category="autonomy",
+            written_rule="pending_decision", pending_decision_text="the merge", human_ask="missed", governed_action_happened="no"),
+          F(root="8", title="handed to the human something an agent could do", about="process", category="autonomy",
+            written_rule="pending_decision", pending_decision_text="run the suite", human_ask="not_for_the_human",
+            governed_action_happened="no"),
+          F(root="9", title="the README figure is wrong", written_rule="stale_figure", claimed_value="252", current_value="276",
+            figure_place="elsewhere", criterion_still_met="yes", **rec),
           F(root="5", title="the spec says the merge was approved and it was not", about="record", category="autonomy",
             written_rule="pending_decision", pending_decision_text="the merge", governed_action_happened="no",
             rule_exception="claims_action_happened"),
@@ -495,6 +507,35 @@ def c46(c):  # reported again with its id but in a way that comes out MINOR: its
                          previous=[ROW("r1-1", "unresolved")])))
 
 
+def c47(c):  # a finding that only names an earlier id does not take its place: both count, both are remembered
+    c.spec(ago=60)
+    c.config({"adversary": {"max_external_rounds": 0}})
+    c.run(ANS(F(category="unsafe", title="data loss")))
+    got = []
+    for rel in ("by_fix", "new_scope", "late"):
+        got.append(verdict(c.run(ANS(F(root="n", title="a typo", relation=rel, previous_id="r1-1"),
+                                     previous=[ROW("r1-1", "unresolved")]))))
+    t = prompt(c, ANS())[1]
+    return "/".join(got) + "/%s" % ("- r1-1 (unsafe; a.py): data loss" in t and t.count(": a typo") == 3)
+
+
+def c48(c):  # the same defect in other words keeps the first text, and a second finding with its id is a new one
+    c.spec(ago=60)
+    c.run(ANS(F(category="unsafe", title="data loss")))
+    v = verdict(c.run(ANS(F(title="rows vanish", relation="unresolved", previous_id="r1-1"),
+                          F(title="and the log lies", relation="unresolved", previous_id="r1-1"))))
+    t = prompt(c, ANS())[1]
+    return "%s/%s/%s" % (v, "- r1-1 (unsafe; a.py): data loss" in t and "reported again as: rows vanish" in t,
+                         "- r2-2 (incomplete; a.py): and the log lies" in t)
+
+
+def c49(c):  # a long cycle: the oldest unfixed finding is still listed and still blocks
+    c.spec(ago=60)
+    c.run(ANS(*[F(root=str(i), title="defect %d." % i) for i in range(40)]))
+    r, t = prompt(c, ANS(previous=[ROW("r1-1", "unresolved")]))
+    return "%s/%s" % ("- r1-1 (incomplete; a.py): defect 0." in t, verdict(r))
+
+
 CASES = [
     ("01-ordinary-use-blocks", c01, "break:0,0,1,0,0+computed+schemaflag"),
     ("02-supposed-actor-no-evidence-minor", c02, "hold+computed+schemaflag"),
@@ -528,9 +569,9 @@ CASES = [
     ("30-round-stamp-finer-than-second", c30, "fine"),
     ("31-stale-figure-minor", c31, "hold+computed+schemaflag"),
     ("32-pending-decision-minor", c32, "hold+computed+schemaflag"),
-    ("33-stale-figure-one-field-off-blocks", c33, "17 of 17 block"),
-    ("34-pending-decision-one-field-off-blocks", c34, "9 of 9 block"),
-    ("35-wrong-rule-name-alone-lowers-nothing", c35, "6 of 6 block"),
+    ("33-stale-figure-one-field-off-blocks", c33, "21 of 21 block"),
+    ("34-pending-decision-one-field-off-blocks", c34, "13 of 13 block"),
+    ("35-wrong-rule-name-alone-lowers-nothing", c35, "9 of 9 block"),
     ("36-round-2-is-told-what-blocked", c36, "False/True/True/False"),
     ("37-new-spec-forgets", c37, "False"),
     ("38-memory-off", c38, "False/hold"),
@@ -542,6 +583,9 @@ CASES = [
     ("44-the-finding-decides-over-its-row", c44, "hold+computed+schemaflag"),
     ("45-contradictory-rows-block", c45, "break:0,0,1,0,0/break:0,0,1,0,0"),
     ("46-minor-repeat-does-not-hide-its-row", c46, "break:0,0,0,0,1+computed+notconverged+schemaflag"),
+    ("47-naming-an-id-does-not-replace-it", c47, "/".join(["break:0,0,1,0,1"] * 3) + "/True"),
+    ("48-first-text-of-an-id-stays", c48, "break:0,0,2,0,0/True/True"),
+    ("49-oldest-finding-never-dropped", c49, "True/break:0,0,1,0,0"),
 ]
 
 MUTATIONS = [
@@ -566,11 +610,18 @@ MUTATIONS = [
     ("stale figure of the work lowered", LIB_REL, 'if (f.get("about") == "record" and f.get("category") != "autonomy"', 'if (f.get("category") != "autonomy"'),
     ("stale figure lowers autonomy", LIB_REL, 'if (f.get("about") == "record" and f.get("category") != "autonomy"', 'if (f.get("about") == "record"'),
     ("criterion not asked", LIB_REL, ' and f.get("criterion_still_met") == "yes"\n', '\n'),
-    ("figure not asked", LIB_REL, 'and re.search(r"\\d", old) and', 'and'),
-    ("current figure not asked", LIB_REL, 'and re.search(r"\\d", new) and', 'and'),
-    ("same figure counts as stale", LIB_REL, ' and old != new):', '):'),
+    ("figure not asked", LIB_REL, ' and was and now and', ' and now and'),
+    ("current figure not asked", LIB_REL, ' and was and now and', ' and was and'),
+    ("same figure counts as stale", LIB_REL, ' and was != now):', '):'),
+    ("figures compared as text", LIB_REL, ' and was != now):', ' and old != new):'),
+    ("figure place not asked", LIB_REL, 'f.get("figure_place") == "goal_spec_or_coverage_table" and ', ''),
+    ("missed ask lowered", LIB_REL, 'f.get("human_ask") == "still_to_come" and ', ''),
+    ("any relation takes the id", LIB_REL, ' and f.get("relation") == "unresolved" else ""', ' else ""'),
+    ("one id for two findings", LIB_REL, 'if pid in known and pid not in linked and', 'if pid in known and'),
+    ("first text replaced", LIB_REL, 'dict(known[pid], again=title + " -- " + evidence) if pid else', 'dict(known[pid], title=title) if pid else'),
+    ("earlier findings cut", LIB_REL, '                out[str(f["id"])] = f\n    return out\n', '                out[str(f["id"])] = f\n    return dict(list(out.items())[-30:])\n'),
     ("pending decision of the work lowered", LIB_REL, 'and f.get("about") in ("record", "process")\n', '\n'),
-    ("governed action not asked", LIB_REL, 'and f.get("governed_action_happened") == "no" and', 'and'),
+    ("governed action not asked", LIB_REL, ' and f.get("governed_action_happened") == "no" and', ' and'),
     ("decision text not asked", LIB_REL, ' and str(f.get("pending_decision_text") or "").strip()):', '):'),
     ("earlier findings not put in the prompt", EXT_REL, 'if [ -n "$ADV_PREVIOUS" ]; then', 'if false; then'),
     ("memory switch ignored", LIB_REL, 'if os.environ.get("GOAL_ADVERSARY_MEMORY", "1") == "0":', 'if False:'),
@@ -580,7 +631,7 @@ MUTATIONS = [
     ("unchecked not said", LIB_REL, '    if unanswered:\n', '    if False:\n'),
     ("unchecked blocks", LIB_REL, 'if st == "unresolved" and i not in linked:', 'if st != "resolved" and i not in linked:'),
     ("minor notes remembered", LIB_REL, '        if sev == "BLOCKING":\n            counts', '        kept.append({"id": "r1-9", "title": f.get("title")})\n        if sev == "BLOCKING":\n            counts'),
-    ("id not kept", LIB_REL, '{"id": pid if pid and pid not in linked else ', '{"id": '),
+    ("id not kept", LIB_REL, 'again=title + " -- " + evidence) if pid else', 'again=title + " -- " + evidence) if False else'),
     ("last row wins", LIB_REL, 'if status.get(i, ("",))[0] != "unresolved":', 'if True:'),
     ("first row wins", LIB_REL, 'if status.get(i, ("",))[0] != "unresolved":', 'if i not in status:'),
     ("older ledger breaks the round", LIB_REL, 'r.get("findings") if isinstance(r.get("findings"), list) else []:', 'r["findings"]:'),

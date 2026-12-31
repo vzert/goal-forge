@@ -93,16 +93,18 @@ falsely, and the evidence it gives is printed for you to read.
 
 **Two written rules, and what earlier rounds found (0.79.0).** The prompt already called two things
 MINOR that the JSON answer had no field for, so the hook counted them. Now it lowers them when every
-field agrees: a **stale figure** of the record whose current value still meets its criterion (both
-values given, not shown to a human to decide, not the threshold itself), and a **decision of the human
-not asked yet** while the action it governs has not happened (the decision quoted). A finding about the
-work, or `unsafe`, is never lowered this way. A wrong rule name alone lowers nothing; several wrong
-fields that agree do.
+field agrees: a **stale figure** of the live goal-spec or the coverage table whose current value still
+meets its criterion (both values given, not shown to a human to decide, not the threshold itself), and a
+**decision of the human that the run will still ask** while the action it governs has not happened (the
+decision quoted). A figure in a README or a report, and a decision the run skipped or left to another
+session, block as before; so does any finding about the work, or `unsafe`. A wrong rule name over fields
+filled truthfully lowers nothing; several wrong fields that agree do.
 
 From the second round of a cycle, the prompt lists what blocked the earlier rounds, each with an id
 (`r1-2`), and the partner says whether it is resolved. One it calls unresolved blocks, reported again or
 not; for one it did not check, the hook prints a line and you check it. `relation` (unresolved, by_fix,
-late, new_scope) is printed and recorded, and does not change the severity. A repeated root is judged
+late, new_scope) does not change the severity; only a finding marked unresolved, with the id, stands for
+the earlier one instead of counting apart. A repeated root is judged
 like any other finding: until 0.78.0 it was MINOR without a new failing scenario, so a defect nobody had
 fixed could turn a break into a hold. `GOAL_ADVERSARY_MEMORY=0` turns the list off. Being told its earlier
 findings may also make the partner look less at the rest; that is not measured.

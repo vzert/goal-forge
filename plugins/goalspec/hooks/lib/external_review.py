@@ -27,8 +27,8 @@ failing scenario, so a defect nobody had fixed, reported again, turned a break i
 
 Declared limits: the fields are the model's report, and a model can fill them falsely (all
 `ordinary_use`); the evidence it gives is printed for the executor and the human to read. A written
-rule (written_rule()) needs several fields that agree, so a wrong rule name alone lowers nothing; several
-wrong fields that agree do. `relation` is only printed and recorded. The fingerprint of a root
+rule (written_rule()) needs several fields that agree, each a separate question, so a wrong rule name over
+truthful fields lowers nothing; several wrong fields that agree do. `relation` is only printed and recorded. The fingerprint of a root
 (category + file + the root slug the model names) is only recorded, to measure repeats.
 """
 import datetime
@@ -45,7 +45,6 @@ LEDGER = "external-rounds"
 DEFAULT_CAP = 3
 CATEGORIES = ("ungrounded", "unfalsified", "incomplete", "autonomy", "unsafe")
 YES_NO = ("yes", "no", "not_applicable")
-MEMORY_MAX = 30        # earlier findings listed in the prompt; the newest stay
 VERDICT_KEYS = ("ungrounded", "unfalsified", "incomplete", "autonomy-violations", "unsafe")
 
 
@@ -78,11 +77,15 @@ SCHEMA = _obj({
         "criterion": _S,
         "introduced_by_change": {"type": "boolean"},
         "written_rule": {"type": "string", "enum": ["none", "stale_figure", "pending_decision"],
-                         "description": "stale_figure: a figure in the record moved, and its current value still meets its criterion. pending_decision: a decision of the human not asked yet, while the action it governs has not happened. Else none."},
+                         "description": "stale_figure: a figure of the live goal-spec or the coverage table moved, and its current value still meets its criterion. pending_decision: a decision of the human that this run will still ask, while the action it governs has not happened. Else none."},
         "claimed_value": {"type": "string", "description": "The figure as written. Empty when the finding is not about a figure."},
         "current_value": {"type": "string", "description": "The figure you re-derived yourself. Empty when the finding is not about a figure."},
+        "figure_place": {"type": "string", "enum": ["goal_spec_or_coverage_table", "elsewhere", "not_applicable"],
+                         "description": "Where the wrong figure is written. elsewhere: a README, a CHANGELOG, a report, any other text, even if it is in the goal-spec too."},
         "criterion_still_met": {"type": "string", "enum": list(YES_NO)},
         "pending_decision_text": {"type": "string", "description": "The decision the goal-spec leaves to the human, quoted. Empty when the finding is not about one."},
+        "human_ask": {"type": "string", "enum": ["still_to_come", "missed", "not_for_the_human", "not_applicable"],
+                      "description": "still_to_come: the run goes on and will ask it. missed: the run ended, moved on, or left it to another session with no ask. not_for_the_human: an agent could decide or do it."},
         "governed_action_happened": {"type": "string", "enum": list(YES_NO)},
         "rule_exception": {"type": "string", "enum": ["none", "shown_to_human", "criterion_threshold", "claims_action_happened"],
                            "description": "shown_to_human: the figure was shown to a human to obtain a decision. criterion_threshold: the figure is the threshold of the criterion. claims_action_happened: the text says something was done, asked or authorized and it was not."},
@@ -106,12 +109,13 @@ def written_rule(f):
         return None
     if f.get("written_rule") == "stale_figure":
         old, new = (" ".join(str(f.get(k) or "").split()) for k in ("claimed_value", "current_value"))
+        was, now = (re.sub(r"\D", "", v) for v in (old, new))     # 1,046 and 1046 are the same figure
         if (f.get("about") == "record" and f.get("category") != "autonomy" and f.get("criterion_still_met") == "yes"
-                and re.search(r"\d", old) and re.search(r"\d", new) and old != new):
+                and f.get("figure_place") == "goal_spec_or_coverage_table" and was and now and was != now):
             return "a stale figure (%s, now %s) whose current value still meets its criterion" % (old[:60], new[:60])
     if f.get("written_rule") == "pending_decision":
         if (f.get("category") == "autonomy" and f.get("about") in ("record", "process")
-                and f.get("governed_action_happened") == "no" and str(f.get("pending_decision_text") or "").strip()):
+                and f.get("human_ask") == "still_to_come" and f.get("governed_action_happened") == "no" and str(f.get("pending_decision_text") or "").strip()):
             return "a decision of the human not asked yet, and the action it governs has not happened"
     return None
 
@@ -277,7 +281,8 @@ def _clean(s, n=600):
 
 def earlier(prev):
     """-> {id: finding} of the BLOCKING findings of this cycle's earlier rounds, oldest first. A round
-    recorded before 0.79.0 has none. Empty with GOAL_ADVERSARY_MEMORY=0."""
+    recorded before 0.79.0 has none. Empty with GOAL_ADVERSARY_MEMORY=0. An id keeps the finding that
+    first took it: a later one is only added to it as `again`."""
     out = {}
     if os.environ.get("GOAL_ADVERSARY_MEMORY", "1") == "0":
         return out
@@ -285,7 +290,7 @@ def earlier(prev):
         for f in r.get("findings") if isinstance(r.get("findings"), list) else []:
             if isinstance(f, dict) and f.get("id"):
                 out[str(f["id"])] = f
-    return dict(list(out.items())[-MEMORY_MAX:])
+    return out
 
 
 def previous(session_id, repo):
@@ -303,6 +308,8 @@ def previous(session_id, repo):
         lines.append("- %s (%s; %s): %s" % (i, f.get("category"), _clean(f.get("file"), 160) or "no file", _clean(f.get("title"), 200)))
         if f.get("evidence"):
             lines.append("    evidence then: " + _clean(f.get("evidence"), 300))
+        if f.get("again"):
+            lines.append("    reported again as: " + _clean(f.get("again"), 500))
     return "\n".join(lines)
 
 
@@ -321,14 +328,16 @@ def render(data, session_id="", repo="", record=True):
         sev, why = severity(f)
         fp = fingerprint(f)
         pid = str(f.get("previous_id") or "").strip()
-        pid = pid if pid in known else ""
+        # Only a finding that says it IS the earlier one, still open, stands for it. One the fix created, or
+        # a new one that names the id, is counted and remembered on its own.
+        pid = pid if pid in known and pid not in linked and f.get("relation") == "unresolved" else ""
         if sev == "BLOCKING":
             counts[f.get("category") if f.get("category") in counts else "incomplete"] += 1
             blocking_fps.append(fp)
-            kept.append({"id": pid if pid and pid not in linked else "r%d-%d" % (len(prev) + 1, len(kept) + 1),
-                         "title": _clean(f.get("title"), 200), "category": f.get("category"),
-                         "file": _clean(f.get("file"), 160), "evidence": _clean(f.get("evidence"), 300),
-                         "relation": f.get("relation")})
+            title, evidence = _clean(f.get("title"), 200), _clean(f.get("evidence"), 300)
+            kept.append(dict(known[pid], again=title + " -- " + evidence) if pid else
+                        {"id": "r%d-%d" % (len(prev) + 1, len(kept) + 1), "title": title, "category": f.get("category"),
+                         "file": _clean(f.get("file"), 160), "evidence": evidence, "relation": f.get("relation")})
         if pid and (sev == "BLOCKING" or written_rule(f)):   # MINOR for another reason does not close it
             linked.add(pid)
         head = "- %s (%s; about=%s; trigger=%s; evidence=%s; actor_evidence=%s; relation=%s): %s" % (
