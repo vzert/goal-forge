@@ -87,6 +87,21 @@ gs_payload_without_checkpoint() {
   return 0
 }
 
+# The payload does not carry both a .goalspec checkpoint path (either separator) and the words Goal-spec
+# (any case, as has_goal_spec reads them), or the file written is another one. A text that only names a
+# checkpoint is not enough to start python.
+gs_payload_without_checkpoint_spec() {
+  case "$INPUT" in
+    ''|*'\u00'*) return 1 ;;
+    *.goalspec[/\\]*checkpoint*) ;;
+    *) return 0 ;;
+  esac
+  case "$INPUT" in *[Gg][Oo][Aa][Ll]-[Ss][Pp][Ee][Cc]*) ;; *) return 0 ;; esac
+  gs_field file_path || return 1
+  case "$GS_VAL" in *.goalspec/checkpoint*) return 1 ;; esac
+  return 0
+}
+
 # A call made inside a subagent: both brakes ignore it. The harness writes agent_id before tool_input;
 # only that part of the payload is looked at, so nothing in the tool's own input can pass for it.
 gs_subagent_call() {
