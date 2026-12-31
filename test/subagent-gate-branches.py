@@ -74,13 +74,23 @@ class Case:
         subprocess.run([BASH, os.path.join(self.plugin, WATCH_REL), "spawn"], input=json.dumps(payload),
                        capture_output=True, text=True, env=self.env, cwd=self.repo)
 
-    def begin(self, sid=SID):
+    def begin(self, sid=SID, cut_at=None):
         """SubagentStart of the next round, through the real adversary-writes rail (which hashes
-        the content the round starts from)."""
+        the content the round starts from). `cut_at`: a tree; the hook is killed, as the harness does at its timeout, when
+        it gets there."""
         payload = {"hook_event_name": "SubagentStart", "session_id": sid, "agent_type": "goalspec:goal-adversary",
                    "agent_id": "a%d" % (self.n + 1), "cwd": self.repo}
+        env = self.env
+        if cut_at:
+            bindir = os.path.join(self.tmp, "cutstart")
+            os.makedirs(bindir, exist_ok=True)
+            with open(os.path.join(bindir, "git"), "w") as fh:
+                fh.write('#!/bin/bash\ncase " $* " in *" -C $CUT_AT rev-parse HEAD "*) kill -9 0 ;; esac\nexec %s "$@"\n'
+                         % shutil.which("git"))
+            os.chmod(os.path.join(bindir, "git"), 0o755)
+            env = dict(env, PATH=bindir + os.pathsep + env["PATH"], CUT_AT=os.path.realpath(cut_at))
         subprocess.run([BASH, os.path.join(self.plugin, WATCH_REL), "start"], input=json.dumps(payload),
-                       capture_output=True, text=True, env=self.env, cwd=self.repo)
+                       capture_output=True, text=True, env=env, cwd=self.repo, start_new_session=bool(cut_at))
 
     def subagent(self, report, sid=SID, cwd=None, stop=False, cut=False):
         """One finished goal-adversary round, recorded as the harness would on SubagentStop (with
@@ -910,7 +920,7 @@ def c84(c):  # over random histories, the clones on record change no answer but 
     return out.stdout.strip() or "error: " + out.stderr[-200:]
 
 
-def c85(c, first="A", ends=("B", "A"), make=None, asked=lambda p: p):
+def c85(c, first="A", ends=("B", "A"), make=None, asked=lambda p: p, cut=None):
     """Two adversaries spawned in one message, one per clone, before either starts: a hold counts for no clone but
     the one its own prompt named. The reviewer of A holds, the reviewer of B breaks."""
     make = make or (lambda n: make_repo(os.path.join(c.tmp, n), "x = '%s'\n" % n))
@@ -921,11 +931,12 @@ def c85(c, first="A", ends=("B", "A"), make=None, asked=lambda p: p):
     order = [first, "B" if first == "A" else "A"]
     for i in range(2):  # the first to start takes the record of the second spawn
         c.n = i
-        c.begin()
+        c.begin(cut_at={"A": A, "B": B_}[cut] if cut and order[i] == "A" else None)
     for who in ends:
         c.n, c.prompt = order.index(who), asked(ask[who])
         c.subagent(H if who == "A" else B, stop=True)
-    return "A:%s B:%s own:%s" % tuple(c.partner(cwd=d, show=True) for d in (A, B_, c.repo))
+    out = "A:%s B:%s own:%s" % tuple(c.partner(cwd=d, show=True) for d in (A, B_, c.repo))
+    return out + (" reported" if cut and glob.glob(os.path.join(c.tmp, "state", "**", "findings"), recursive=True) else "")
 
 
 def c87(c, long=("A1", "A2")):
@@ -1183,10 +1194,14 @@ CASES = [
     ("92-denied-spawn-not-taken-for-the-next", c92, "A:run-in:x = 'B' B:run"),
     ("93-two-at-once-one-names-no-tree", c93, "wt:run-in:x = 1 own:run"),
     ("94-two-at-once-prompt-not-readable", lambda c: c89(c, asked=lambda p: "<teammate>" + p),
-     "A:run-in:x = 1 B:run-in:x = 1 own:run"),
+     "A:block B:block own:block"),
     ("95-record-of-a-denied-spawn-expires", lambda c: c92(c, age=7200, wrap="<teammate>"), "A:run-in:x = 'B' B:run"),
     ("96-same-prompt-sent-twice", c96, "run,run"),
     ("97-two-at-once-recorded-before-the-rail", c97, "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
+    ("100-start-cut-at-the-other-ones-tree", lambda c: c89(c, cut="B"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
+    ("101-start-cut-at-its-own-tree", lambda c: c89(c, cut="A"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
+    ("102-start-cut-recorded-before-the-rail", lambda c: c97(c, cut="B"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
+    ("103-start-cut-at-its-own-before-the-rail", lambda c: c97(c, cut="A"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
     ("99-clones-recorded-before-the-rail", lambda c: c97(c, c85), "A:run B:block own:run"),
     ("98-the-same-other-order", lambda c: c97(c, first="B"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
 ]
@@ -1269,6 +1284,8 @@ MUTATIONS = [
      "    named = [r for g in _groups(_snapshot(snap, agent_id)).values() for r in g[1]]\n"),
     ("hold counted for another prompt's worktree", GATE_REL, "    if len(groups) > 1:\n", "    if False:\n"),
     ("unreadable prompt takes every tree", GATE_REL, "for own, _ in groups.values()}) > 1:", "for own, _ in groups.values()}) > 99:"),
+    ("whose trees they are not said", WATCH_REL, "  [ -z \"$ALSO\" ] || printf '%s\\n' \"$ALSO\"\n  while", "  while"),
+    ("a cut start is reported", WATCH_REL, '[ -z "$CUT" ] || exit 0\n', ""),
     ("resumed agent takes the record waiting", WATCH_REL, '  if [ -f "$SNAP" ]; then\n    # The same agent', '  if false; then\n    # The same agent'),
     ("records of one prompt share a file", WATCH_REL, '"$TARGETS.$MARK.$$"', '"$TARGETS.$MARK"'),
     ("own record left behind", GATE_REL, "            os.remove(left)\n            break\n", "            break\n"),
@@ -1300,10 +1317,13 @@ def suite(plugin, first_miss=False):
     # Windows has no mode bits: a chmod 000 file is still readable there. Shown, never dropped.
     nt_skip = {"19": "mode bits", "29": "mode bits", "42": "a bash git on PATH",
                "43": "a bash git on PATH", "44": "a bash git on PATH",
-               "71": "a bash git on PATH", "87": "a bash grep on PATH", "88": "a bash grep on PATH"} if os.name == "nt" else {}
+               "71": "a bash git on PATH", "87": "a bash grep on PATH", "88": "a bash grep on PATH",
+               "100": "a bash git on PATH", "101": "a bash git on PATH", "102": "a bash git on PATH",
+               "103": "a bash git on PATH"} if os.name == "nt" else {}
     for name, fn, want in CASES:
-        if name[:2] in nt_skip:
-            rows.append((name, "skipped (windows): " + nt_skip[name[:2]], "skipped (windows): " + nt_skip[name[:2]]))
+        num = name.split("-")[0]
+        if num in nt_skip:
+            rows.append((name, "skipped (windows): " + nt_skip[num], "skipped (windows): " + nt_skip[num]))
             continue
         tmp = tempfile.mkdtemp(prefix="gate-")
         try:

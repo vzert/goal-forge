@@ -73,8 +73,7 @@
 # transcript there and it changes during every round.
 # Declared limits: a tree the prompt does not name is not measured; a write by the adversary in another
 # repository is not reported; when several records wait and none is of the prompt in the agent's
-# transcript (a teammate's is wrapped), a write in any of their trees is reported and the gate goes by the
-# cwd's repository; and a write by another writer inside a measured tree looks like the adversary's unless another
+# transcript (a teammate's is wrapped), a write in any of their trees is reported and the gate refuses; and a write by another writer inside a measured tree looks like the adversary's unless another
 # session's transcript records its whole change (0.65.0, p-2bf372e6e3: see WHO WROTE IT below).
 # A path outside the cwd's repository is reported absolute, so the human sees which
 # tree it is in; a path in the cwd's repository stays relative, as before.
@@ -342,8 +341,10 @@ fingerprint_tree() {
   done
 }
 
-# Every tree in $ROOTS, each under a `root` line; then the `also` lines, names only.
+# The `also` lines, names only; then every tree in $ROOTS, each under a `root` line. The names first: a start cut by
+# its timeout half way through the trees must still say which of them are whose (adversary round, 0.77.3).
 fingerprint() {
+  [ -z "$ALSO" ] || printf '%s\n' "$ALSO"
   while IFS= read -r _root; do
     [ -n "$_root" ] || continue
     printf 'root %s\n' "$_root"
@@ -351,7 +352,11 @@ fingerprint() {
   done <<EOF_ROOTS
 $ROOTS
 EOF_ROOTS
-  [ -z "$ALSO" ] || printf '%s\n' "$ALSO"
+}
+
+# Several prompts' trees may take a start to its timeout: say in the snapshot that it got to the end.
+_gs_done() {
+  [ "$(printf '%s\n' "$ALSO" | grep -c '^also for ')" -le 1 ] || printf 'also done\n' >> "$SNAP" 2>/dev/null || true
 }
 
 if [ "$MODE" = "start" ]; then
@@ -364,7 +369,7 @@ if [ "$MODE" = "start" ]; then
     # snapshot stay. The `root` lines do not: they may be the cwd's repository of then, or a worktree removed
     # since, and keeping them sent the partner to the wrong tree (adversary round, 0.77.2). As before, the
     # cwd's repository is measured.
-    ALSO=$(grep '^also ' "$SNAP" 2>/dev/null | sed "/^also own /d" || true)
+    ALSO=$(grep '^also ' "$SNAP" 2>/dev/null | sed "/^also own /d;/^also done$/d" || true)
   else
     _n=0
     for _f in "$TARGETS".*; do
@@ -388,6 +393,7 @@ $(grep '^also ' "$_f" 2>/dev/null | grep -v '^also for ')"
   fi
   [ -n "$ROOTS" ] || ROOTS=$REPO_ROOT
   fingerprint > "$SNAP" 2>/dev/null || true
+  _gs_done
   # The content this round starts from, for the subagent-first gate of the external partner
   # (0.66.0, hooks/lib/subagent_gate.py): a hold counts only if the content did not change during
   # the round. Fail-open: no library (a --compare copy without CLAUDE_PLUGIN_ROOT) means no record.
@@ -407,13 +413,19 @@ fi
 BEFORE=$(cat "$SNAP" 2>/dev/null || true)
 GATE_PY="$(dirname "$0")/lib/subagent_gate.py"
 [ -f "$GATE_PY" ] || GATE_PY="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib/subagent_gate.py"
+# A start of several prompts' trees that was cut has nothing to compare, so nothing to report.
+_n=$(printf '%s\n' "$BEFORE" | grep -c '^also for ')
+CUT=""
+[ "$_n" -le 1 ] || printf '%s\n' "$BEFORE" | grep -q '^also done$' || CUT=1
+BEFORE=$(printf '%s\n' "$BEFORE" | sed '/^also done$/d')
 set -- "$TARGETS".*
-if [ -f "$GATE_PY" ] && { [ -e "$1" ] || [ "$(printf '%s\n' "$BEFORE" | grep -c '^also for ')" -gt 1 ]; }; then
+if [ -f "$GATE_PY" ] && { [ -e "$1" ] || [ "$_n" -gt 1 ]; }; then
   _own=$("$PY" "$GATE_PY" own "$SNAP" "$(printf '%s' "$FIRST" | cut -f4)" 2>/dev/null || true)
   [ -z "$_own" ] || BEFORE=$_own
 fi
 ROOTS=$(printf '%s\n' "$BEFORE" | sed -n 's/^root //p')
 ALSO=$(printf '%s\n' "$BEFORE" | grep '^also ' || true)
+[ -z "$CUT" ] || ROOTS=$(printf '%s\n' "$ALSO" | sed -n 's/^also own //p' | awk '!seen[$0]++')
 [ -n "$ROOTS" ] || ROOTS=$REPO_ROOT
 
 AFTER=$(fingerprint 2>/dev/null || true)
@@ -427,8 +439,10 @@ START_TS=$("$PY" -c 'import os, sys; print(os.path.getmtime(sys.argv[1]))' "$SNA
 # the first stop and no second firing could see them. Making AFTER the new baseline means the next
 # stop measures only the new delta.
 printf '%s\n' "$AFTER" > "$SNAP" 2>/dev/null || true
+_gs_done
 
 [ "$BEFORE" = "$AFTER" ] && exit 0
+[ -z "$CUT" ] || exit 0
 
 # Name the path column of every line present in exactly one capture. A changed blob yields two
 # differing lines for the same path; sort -u collapses them. The two HEADER lines carry no path, so

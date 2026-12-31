@@ -254,6 +254,7 @@ CASES = [
     ("59-unreadable-file-no-change-silent", noop, None, "silent"),
     ("60-unreadable-file-plus-append-recorded", append_dirty, None, "recorded:tracked.txt"),
     ("65-two-at-once-write-named-to-its-writer", "A", None, "recorded:<A>/tracked.txt silent"),
+    ("67-prompts-not-matched-write-after-a-stop", "A", None, "recorded:<A>/tracked.txt recorded:<A>/tracked.txt"),
     ("66-two-at-once-other-start-order", "B", None, "recorded:<A>/tracked.txt silent"),
 ]
 
@@ -750,9 +751,10 @@ def worktree_case(hook, workdir, name, where):
     return tag
 
 
-def pair_case(hook, workdir, name, first):
+def pair_case(hook, workdir, name, first, wrap=""):
     """0.77.3: two adversaries spawned in one message, each on a worktree of its own; `first` starts first. The one of
-    A writes in A. -> what each stop records, A's then B's."""
+    A writes in A. -> what each stop records, A's then B's. `wrap`: no prompt can be matched, and A writes again after
+    its first stop: each stop reports what changed since that agent's own last one."""
     root = make_repo(workdir, name)
     tmp = tempfile.mkdtemp(prefix="tmp-" + name + "-", dir=workdir)
     env = dict(os.environ, TMPDIR=tmp, XDG_STATE_HOME=os.path.join(tmp, "state"), LOCALAPPDATA=os.path.join(tmp, "state"),
@@ -777,7 +779,14 @@ def pair_case(hook, workdir, name, first):
     for who in "AB":
         tp = os.path.join(tmp, "agent-%s.jsonl" % who)
         with open(tp, "w", encoding="utf-8") as f:
-            f.write(json.dumps({"type": "user", "message": {"role": "user", "content": asked[who]}}) + "\n")
+            f.write(json.dumps({"type": "user", "message": {"role": "user", "content": wrap + asked[who]}}) + "\n")
+        if wrap and who == "A":
+            run("stop", json.dumps(dict(json.loads(payload("SubagentStop", root, agent_id="agent-A")), agent_transcript_path=tp)))
+            first_one = os.path.join(run_dir_of(tmp, "sess-abc"), "findings")
+            if os.path.exists(first_one):
+                os.remove(first_one)
+            with open(os.path.join(trees["A"], "tracked.txt"), "a") as f:
+                f.write("and another\n")
         data = dict(json.loads(payload("SubagentStop", root, agent_id="agent-" + who)), agent_transcript_path=tp)
         tag = classify(run("stop", json.dumps(data)), tmp)
         findings = os.path.join(run_dir_of(tmp, "sess-abc"), "findings")
@@ -901,8 +910,8 @@ def suite(hook, workdir, plugin=PLUGIN):
         if "46" <= name[:2] <= "49":
             rows.append((name, worktree_case(hook, workdir, name, mutate), expect))
             continue
-        if name[:2] in ("65", "66"):
-            rows.append((name, pair_case(hook, workdir, name, mutate), expect))
+        if name[:2] in ("65", "66", "67"):
+            rows.append((name, pair_case(hook, workdir, name, mutate, "<teammate>" if name[:2] == "67" else ""), expect))
             continue
         if "50" <= name[:2] <= "58":
             rows.append((name, other_case(hook, workdir, name, mutate), expect))

@@ -20,7 +20,7 @@ version bump are never delivered to already-installed users.
     another is about to start keeps its clone: two limits of 0.77.2, gone.
   - With several waiting, each start measures the trees of all of them, so it takes longer.
   - Not covered: when the prompt in the transcript is not the one that was sent (a teammate's is wrapped) and several
-    were waiting on different trees, the hold is of the session's repository only.
+    were waiting on different trees, the hold is of no tree and the partner does not run.
 
 ## [0.77.2] - 2026-12-27
 

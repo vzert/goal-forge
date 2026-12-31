@@ -724,7 +724,8 @@ repository as before (48); and a record is used by one round only, so the next a
 record measures the cwd again (49). Against 0.63.1, 46 and 47 change (`--expected 46,47`).
 
 Cases 65 and 66 (0.77.3): two adversaries spawned in one message, each on a worktree of its own, in both start orders.
-The write of one is recorded at its stop, and the other's stop stays silent. Both fail against 0.77.2.
+The write of one is recorded at its stop, and the other's stop stays silent. In 67 no prompt can be matched, and a
+write after a first stop is still reported, by both. All three fail against 0.77.2.
 
 **Another session writing in the measured tree (0.65.0, p-2bf372e6e3)**, cases **50-58**. Between
 start and stop another session writes `tracked.txt` and its transcript (planted in the case's
@@ -1171,9 +1172,10 @@ random histories with and without the clones on record, and only the refusal "no
 adversaries are spawned in one message, one per clone: a hold counts for its own clone and never for the other's. In 87 and 88 the two spawn hooks run
 at the same moment (a `grep` on PATH holds both with their file open), and neither record gets lines of the other.
 
-Since 0.77.3, 99 cases and 71 mutations: several adversaries at once on worktrees of one repository, in both start
+Since 0.77.3, 103 cases and 73 mutations: several adversaries at once on worktrees of one repository, in both start
 orders (89, 90, and 97, 98 with the verdict recorded before the rail's own stop, 99 for clones), one resumed while another waits (91), a spawn that was denied and never starts (92, and 95 once its
-record is an hour old), one of the two naming no tree (93), prompts the gate cannot match (94), and the same prompt sent twice (96). Against 0.77.2's
+record is an hour old), one of the two naming no tree (93), prompts the gate cannot match (94), the same prompt sent twice (96), and a start cut by its timeout at
+either tree (100-103). Against 0.77.2's
 two files 85, 86, 89, 90, 91, 94, 96, 97, 98 and 99 fail; 92, 93 and 95 are controls.
 
 
