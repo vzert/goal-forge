@@ -45,6 +45,7 @@ gate cannot tell sessions apart and lets the partner run.
 """
 import datetime
 import glob
+import hashlib
 import json
 import os
 import re
@@ -169,16 +170,36 @@ def _roots_of(snap, agent_id, cwd):
     return roots
 
 
-def _foreign_of(snap, agent_id):
+def prompt_mark(transcript):
+    """The hash of the prompt an agent was given, the first user message of its own transcript (the same text as
+    in the call that spawned it: 265 of 265 goal-adversaries compared on one machine), or None."""
+    try:
+        with open(transcript, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                e = json.loads(line)
+                if e.get("type") == "user":
+                    c = e["message"]["content"]
+                    text = c if isinstance(c, str) else "".join(b.get("text", "") for b in c)
+                    return hashlib.sha256(text.strip().encode("utf-8", "replace")).hexdigest()
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    return None
+
+
+def _foreign_of(snap, agent_id, transcript):
     """The other repositories the prompt named (the `also` lines of the same snapshot) that still exist: one
     removed before a resumed round was not reviewed in it, and a hold with no content would let anything
-    made later at that path through."""
+    made later at that path through. None when the prompt that named them is not this agent's."""
     akey = _akey(agent_id)
     fp = os.path.join(snap, akey + ".fp") if akey else ""
     if not (fp and os.path.isfile(fp)):
         return []
     with open(fp, encoding="utf-8", errors="replace") as fh:
         named = [l[5:].rstrip("\n") for l in fh if l.startswith("also ")]
+    mark = prompt_mark(transcript)
+    if not mark or "for " + mark not in named:
+        return []
+    named = [r for r in named if not r.startswith("for ")]
     tops = {r: repo_root(r) for r in named}
     return [r for r in named if tops[r] and os.path.realpath(tops[r]) == os.path.realpath(r)]
 
@@ -195,7 +216,7 @@ def start(snap, agent_key, roots):
     # The time first: own_changes() reads the session's writes at or after it, and a write made
     # while the hashes are computed must not fall before it.
     ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    also = [r[5:] for r in roots if r.startswith("also ")]
+    also = [r[5:] for r in roots if r.startswith("also ") and not r.startswith("also for ")]
     rec = {"ts": ts, "trees": {r: content_hash(r, _store(snap)) for r in roots if r and not r.startswith("also ")}}
     path = os.path.join(snap, agent_key + ".gate-start")
     with open(path, "w", encoding="utf-8") as fh:
@@ -207,7 +228,7 @@ def start(snap, agent_key, roots):
         os.replace(path + ".tmp", path)
 
 
-def record(session_id, agent_id, verdict, cwd):
+def record(session_id, agent_id, verdict, cwd, transcript=None):
     """Append one round. Only `hold` and `break` are recorded: a report with no well-formed verdict
     is neither, and must not reset a streak or stand in for a hold.
     -> a function that hashes the other repositories the prompt named, or None. The caller runs it last: a
@@ -225,7 +246,7 @@ def record(session_id, agent_id, verdict, cwd):
     with open(os.path.join(snap, ROUNDS), "a", encoding="utf-8") as fh:
         fh.write(json.dumps({"ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                              "agent": str(agent_id or ""), "verdict": verdict, "pending": True}) + "\n")
-    also = _foreign_of(snap, agent_id) if verdict == "hold" else []
+    also = _foreign_of(snap, agent_id, transcript) if verdict == "hold" else []
 
     def foreign(trees):
         with open(os.path.join(snap, ROUNDS), "a", encoding="utf-8") as fh:

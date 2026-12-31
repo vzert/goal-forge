@@ -97,7 +97,7 @@ export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 # goal-adversary; anything else -> empty, and this hook goes silent. In `spawn` mode the type comes
 # from tool_input and the next lines are the absolute paths the prompt names, one per line.
 FIELDS=$(printf '%s' "$INPUT" | GS_MODE="$MODE" "$PY" -c '
-import json, os, sys, re
+import hashlib, json, os, sys, re
 try:
     d = json.load(sys.stdin)
 except Exception:
@@ -125,7 +125,9 @@ if not aid or not sid:
     sys.exit(0)
 # Keys must be filesystem-safe: ids are harness-generated, so this is hygiene, not distrust.
 safe = lambda v: re.sub(r"[^A-Za-z0-9_.-]", "_", str(v))[:120]
-print(safe(aid) + "\t" + str(cwd).replace("\n", " ") + "\t" + safe(sid))
+# The mark of the prompt (4th field, spawn only): lib/subagent_gate.py prompt_mark computes the same.
+mark = hashlib.sha256(str(inp.get("prompt") or "").strip().encode("utf-8", "replace")).hexdigest() if spawn else ""
+print(safe(aid) + "\t" + str(cwd).replace("\n", " ") + "\t" + safe(sid) + "\t" + mark)
 if spawn:
     seen = set()
     # 0.65.2: on Windows a path may also start with a drive (C:\x or C:/x), the way prompts name
@@ -226,6 +228,10 @@ $_top
 $NAMED
 EOF_PATHS
   fi
+  # Two adversaries spawned in one message share this record, and the first to start takes the second's. So
+  # it says whose prompt named these repositories, and the gate counts them for that agent only.
+  [ -z "$ALSO" ] || ALSO="also for $(printf '%s' "$FIRST" | cut -f4)
+$ALSO"
   if [ -n "$ROOTS$ALSO" ]; then
     printf '%s\n' "$ROOTS" "$ALSO" | grep . > "$TARGETS.tmp" 2>/dev/null && mv -f "$TARGETS.tmp" "$TARGETS" 2>/dev/null
   else

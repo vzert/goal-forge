@@ -62,9 +62,11 @@ class Case:
             self.env.pop(k, None)
         os.makedirs(self.env["HOME"], exist_ok=True)
         self.n = 0
+        self.prompt = ""  # what the running agent was asked: the first user message of its transcript
 
     def spawn(self, prompt, sid=SID):
         """PreToolUse on the Agent call: the event that carries the prompt, and with it the trees named."""
+        self.prompt = prompt
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "session_id": sid, "cwd": self.repo,
                    "tool_input": {"subagent_type": "goalspec:goal-adversary", "prompt": prompt}}
         subprocess.run([BASH, os.path.join(self.plugin, WATCH_REL), "spawn"], input=json.dumps(payload),
@@ -89,6 +91,7 @@ class Case:
         self.n += 1
         tp = os.path.join(self.tmp, "agent-%d.jsonl" % self.n)
         with open(tp, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": "user", "message": {"role": "user", "content": self.prompt}}) + "\n")
             fh.write(json.dumps({"type": "assistant", "message": {"content": [
                 {"type": "tool_use", "name": "SubagentHandback", "id": "h%d" % self.n,
                  "input": {"message": report}}]}}) + "\n")
@@ -900,6 +903,23 @@ def c84(c):  # over random histories, the clones on record change no answer but 
     return out.stdout.strip() or "error: " + out.stderr[-200:]
 
 
+def c85(c, first="A", ends=("B", "A")):
+    """Two adversaries spawned in one message, one per clone, before either starts: a hold counts for no clone but
+    the one its own prompt named. The reviewer of A holds, the reviewer of B breaks."""
+    A, B_ = make_repo(os.path.join(c.tmp, "A"), "x = 'A'\n"), make_repo(os.path.join(c.tmp, "B"), "x = 'B'\n")
+    ask = {"A": "Review %s/work.py" % A, "B": "Review %s/work.py" % B_}
+    c.spawn(ask["A"])
+    c.spawn(ask["B"])
+    order = [first, "B" if first == "A" else "A"]
+    for i in range(2):  # the first to start takes the record of the second spawn
+        c.n = i
+        c.begin()
+    for who in ends:
+        c.n, c.prompt = order.index(who), ask[who]
+        c.subagent(H if who == "A" else B, stop=True)
+    return "A:%s B:%s own:%s" % (c.partner(cwd=A), c.partner(cwd=B_), c.partner())
+
+
 # gate() on the same history with and without its `foreign` lines; git and the transcript are stubbed.
 INVARIANT = r"""
 import json, os, random, sys
@@ -1041,6 +1061,8 @@ CASES = [
     ("82-project-edited-nested-held-runs-there", c82, "run-in:x = 'app'"),
     ("83-named-nested-repo-runs", c83, "run"),
     ("84-clones-change-only-that-refusal", c84, "same but for some refusals"),
+    ("85-two-at-once-hold-not-crossed", c85, "A:block B:block own:run"),
+    ("86-two-at-once-other-start-order", lambda c: c85(c, first="B"), "A:block B:block own:run"),
 ]
 
 MUTATIONS = [
@@ -1116,11 +1138,12 @@ MUTATIONS = [
     ("resumed agent forgets the clone", WATCH_REL, "  elif [ -f \"$SNAP\" ]; then", "  elif false; then"),
     ("resumed agent keeps the old root", WATCH_REL, "  elif [ -f \"$SNAP\" ]; then\n",
      "  elif [ -f \"$SNAP\" ]; then\n    ROOTS=$(sed -n 's/^root //p' \"$SNAP\" 2>/dev/null || true)\n"),
+    ("hold counted for another prompt's clone", GATE_REL, "    if not mark or \"for \" + mark not in named:", "    if False:"),
     ("missing clone held", GATE_REL, "    return [r for r in named if tops[r] and", "    return named\n    return [r for r in named if tops[r] and"),
     ("clone judged before the held tree", GATE_REL, "        held = held_elsewhere(here, trees)\n",
      "        held = None if here in foreign.get(last.get(\"agent\"), {}) else held_elsewhere(here, trees)\n"),
-    ("reminder written after the clones", HBV_REL, "        finish = subagent_gate.record(sid, data.get(\"agent_id\"), rec[\"verdict\"], data.get(\"cwd\") or \"\")\n",
-     "        finish = subagent_gate.record(sid, data.get(\"agent_id\"), rec[\"verdict\"], data.get(\"cwd\") or \"\")\n        finish and finish()\n"),
+    ("reminder written after the clones", HBV_REL, "        finish = subagent_gate.record(sid, data.get(\"agent_id\"), rec[\"verdict\"], data.get(\"cwd\") or \"\", tp)\n",
+     "        finish = subagent_gate.record(sid, data.get(\"agent_id\"), rec[\"verdict\"], data.get(\"cwd\") or \"\", tp)\n        finish and finish()\n"),
     ("cut clone record not told", GATE_REL, '        if f.get("cut"):', "        if False:"),
     ("older hold on a clone reused", GATE_REL, '                    foreign.pop(r.get("agent"), None)', "                    pass"),
     ("clone moved during round ignored", GATE_REL, '        if f.get("moved"):', "        if False:"),

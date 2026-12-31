@@ -196,7 +196,7 @@ if os.environ["MODE"] == "record":
     finish = None
     try:
         import subagent_gate
-        finish = subagent_gate.record(sid, data.get("agent_id"), rec["verdict"], data.get("cwd") or "")
+        finish = subagent_gate.record(sid, data.get("agent_id"), rec["verdict"], data.get("cwd") or "", tp)
     except Exception:
         pass
     snap = run_dir.ensure(sid, HOOK_NAME)
