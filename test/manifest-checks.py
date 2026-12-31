@@ -105,6 +105,10 @@ def selftest():
             ("the suites get an altered copy on an ordinary host", "suite_env gives the plugin itself",
              lambda d: _sub(os.path.join(d, "test/suite_env.py"),
                             "OVERFLOW = _overflow_here()", "OVERFLOW = 65534")))
+        skipped = ""
+    else:
+        print("the suites get an altered copy on an ordinary host: skipped, / is not root's here")
+        skipped = ", 1 skipped"
 
     # The control runs FIRST, and every mutation is judged against what it failed. Requiring only
     # "the expected check is among the failures" is not enough: an external partner showed that a
@@ -171,7 +175,7 @@ def selftest():
     if bad:
         print("selftest: %d mutation(s) not caught — those checks do not work" % bad)
         return 1
-    print("selftest: every mutation caught, control clean")
+    print("selftest: every mutation caught, control clean" + skipped)
     return 0
 
 
@@ -201,6 +205,7 @@ if "--selftest" in sys.argv:
 
 
 failures = []
+skipped = 0
 
 
 def check(name, ok, detail=""):
@@ -472,6 +477,7 @@ try:
               suite_env.plugin(PLUGIN) == PLUGIN, "the suites would test an altered copy")
     else:
         print("suite_env gives the plugin itself where / is root's: skipped, / is not root's here")
+        skipped += 1
 except Exception as e:
     check("suite_env can be used", False, str(e))
 
@@ -481,5 +487,5 @@ if failures:
     for f in failures:
         print("  - " + f)
     sys.exit(1)
-print("all manifest checks passed")
+print("all manifest checks passed" + (", %d skipped" % skipped if skipped else ""))
 sys.exit(0)

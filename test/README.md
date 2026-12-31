@@ -35,15 +35,16 @@ maps only your uid, so `/`, `/tmp` and `/home` show as owned by 65534, as anothe
 inside, root and a stranger look the same. Nine of these files came back red for that alone
 (p-ea81b469fa, 2026-12-31). There, and only there, they take the plugin from `suite_env.plugin()`: a
 throwaway copy whose `run_dir.py` also takes that uid for root. The run says so in its first line, every
-case still runs, and a real defect still comes back red. A new suite that needs `run_dir.py` does the same.
+case still runs, and a real defect still comes back red. That the plugin itself refuses to keep state in
+such a place is tested by none of them. A new suite that needs `run_dir.py` does the same.
 
 The cases 40 of `partner-scope` were red there for another reason, codex cannot start its sandbox inside
-another one, and are skipped by name: the run outside decides them. The mutation that only they notice is
+another one, and are skipped by name: the run outside decides them. The mutations that only they notice are
 skipped with them.
 
 Look at one without a model: `codex sandbox -P :workspace -C "$PWD" -- python3 -B test/<suite>.py`.
 `manifest-checks.py` checks that on a host where `/` is root's the suites get the plugin itself, not a
-copy. On macOS and Windows they always do.
+copy; elsewhere it prints that check, and its mutation, as skipped. On macOS and Windows they always do.
 
 ## Temp dirs: `tmp_cleanup.py` and `temp-leak-check.py`
 
