@@ -57,9 +57,13 @@
 # (tool_input.prompt, read by route-external-adversary.sh and precheck-subagent-model.sh too). So a
 # third mode, `spawn`, runs there: every absolute path in the prompt that sits in a worktree of the
 # session's repository (same git common directory, main checkout included) names a tree to measure,
-# recorded in this session's run directory. The next `start` takes that record and deletes it, and
-# writes the roots into the snapshot so `stop` measures the same trees. No such path, no record, and
-# the hook measures the cwd's repository exactly as before.
+# recorded in this session's run directory, one record per prompt. `start` writes the roots into the
+# snapshot so `stop` measures the same trees. No such path, and the cwd's repository is measured, as before.
+# SEVERAL AT ONCE (0.77.3). Until then there was one record: of two adversaries spawned in one message the
+# first to start took the second's, and a resumed one took that of an adversary about to start. 81 of 1301
+# messages that spawn one spawn two or more (one machine). `start` cannot tell which record is its agent's:
+# the agent's transcript, which holds the prompt, does not exist yet (73 of 73). So it measures the trees of
+# every record waiting, and `stop` and the gate keep those of the prompt found in the transcript by then.
 # ANOTHER REPOSITORY (0.77.2, p-da69e62af2). A clone, or any other repository the prompt names, was
 # dropped here, so the hold named the session's repository and the external partner refused to run from
 # the clone, whatever the prompt said (3 of 3 tries in one session, 2026-12-24). Up to 3 such trees are now
@@ -68,9 +72,9 @@
 # tree that holds Claude Code's config directory or is inside it, since the prompt always names a
 # transcript there and it changes during every round.
 # Declared limits: a tree the prompt does not name is not measured; a write by the adversary in another
-# repository is not reported; two adversaries spawned in one
-# message share one record (the second spawn's), so the first may be measured on the wrong tree;
-# and a write by another writer inside a measured tree looks like the adversary's unless another
+# repository is not reported; when several records wait and none is of the prompt in the agent's
+# transcript (a teammate's is wrapped), a write in any of their trees is reported and the gate goes by the
+# cwd's repository; and a write by another writer inside a measured tree looks like the adversary's unless another
 # session's transcript records its whole change (0.65.0, p-2bf372e6e3: see WHO WROTE IT below).
 # A path outside the cwd's repository is reported absolute, so the human sees which
 # tree it is in; a path in the cwd's repository stays relative, as before.
@@ -127,7 +131,8 @@ if not aid or not sid:
 safe = lambda v: re.sub(r"[^A-Za-z0-9_.-]", "_", str(v))[:120]
 # The mark of the prompt (4th field, spawn only): lib/subagent_gate.py prompt_mark computes the same.
 mark = hashlib.sha256(str(inp.get("prompt") or "").strip().encode("utf-8", "replace")).hexdigest() if spawn else ""
-print(safe(aid) + "\t" + str(cwd).replace("\n", " ") + "\t" + safe(sid) + "\t" + mark)
+print(safe(aid) + "\t" + str(cwd).replace("\n", " ") + "\t" + safe(sid) + "\t" +
+      (mark or str(d.get("agent_transcript_path") or "").replace("\n", " ")))
 if spawn:
     seen = set()
     # 0.65.2: on Windows a path may also start with a drive (C:\x or C:/x), the way prompts name
@@ -187,9 +192,8 @@ _gs_common() {
   ( cd "$1" 2>/dev/null && _d=$(git rev-parse --git-common-dir 2>/dev/null) && cd "$_d" 2>/dev/null && pwd -P )
 }
 
-# spawn: record the trees the prompt names (see WHICH TREE at the top). Every spawn replaces the
-# record, and a spawn that names none removes it, so a record never outlives the spawn that made it
-# by more than one SubagentStart.
+# spawn: record the trees the prompt names (see WHICH TREE at the top), in a file named by the hash of the
+# prompt and this process (the same prompt may be sent twice). A spawn that names none leaves a record too, or its start would take another's.
 if [ "$MODE" = "spawn" ]; then
   MINE=$(_gs_common "$REPO_ROOT")
   NAMED=$(printf '%s\n' "$FIELDS" | sed -n '2,$p')
@@ -228,17 +232,10 @@ $_top
 $NAMED
 EOF_PATHS
   fi
-  # Two adversaries spawned in one message share this record, and the first to start takes the second's. So
-  # it says whose prompt named these repositories, and the gate counts them for that agent only.
-  [ -z "$ALSO" ] || ALSO="also for $(printf '%s' "$FIRST" | cut -f4)
-$ALSO"
-  if [ -n "$ROOTS$ALSO" ]; then
-    # A temp name of its own: two of these hooks started at the same moment wrote one file, and the record came
-    # out with the top of one and the tail of the other (adversary round, 0.77.2).
-    printf '%s\n' "$ROOTS" "$ALSO" | grep . > "$TARGETS.tmp.$$" 2>/dev/null && mv -f "$TARGETS.tmp.$$" "$TARGETS" 2>/dev/null
-  else
-    rm -f "$TARGETS" 2>/dev/null
-  fi
+  MARK=$(printf '%s' "$FIRST" | cut -f4)
+  # Written aside and moved: a start never reads half a record. The temp name is this process's own.
+  printf '%s\n' "also for $MARK" "$ROOTS" "$ALSO" | grep . > "$SNAP_DIR/target-tmp.$$" 2>/dev/null \
+    && mv -f "$SNAP_DIR/target-tmp.$$" "$TARGETS.$MARK.$$" 2>/dev/null
   exit 0
 fi
 
@@ -358,19 +355,36 @@ EOF_ROOTS
 }
 
 if [ "$MODE" = "start" ]; then
-  # Take the record a spawn left, once; without one, the cwd's repository.
+  # The trees of every record waiting (see SEVERAL AT ONCE at the top); without one, the cwd's repository.
   ROOTS=""
   ALSO=""
-  if [ -f "$TARGETS" ]; then
-    ROOTS=$(grep -v '^also ' "$TARGETS" 2>/dev/null || true)
-    ALSO=$(grep '^also ' "$TARGETS" 2>/dev/null || true)
-    rm -f "$TARGETS" 2>/dev/null
-  elif [ -f "$SNAP" ]; then
-    # The same agent, resumed with a message: SubagentStart fires again with no spawn before it. It goes
-    # on with the review its prompt named, so the other repositories in its last snapshot stay. The `root`
-    # lines do not: they may be the cwd's repository of then, or a worktree removed since, and keeping them
-    # sent the partner to the wrong tree (adversary round, 0.77.2). As before, the cwd's repository is measured.
-    ALSO=$(grep '^also ' "$SNAP" 2>/dev/null || true)
+  if [ -f "$SNAP" ]; then
+    # The same agent, resumed with a message: SubagentStart fires again with no spawn before it, so a record
+    # waiting is another's. It goes on with the review its prompt named, so the other repositories in its last
+    # snapshot stay. The `root` lines do not: they may be the cwd's repository of then, or a worktree removed
+    # since, and keeping them sent the partner to the wrong tree (adversary round, 0.77.2). As before, the
+    # cwd's repository is measured.
+    ALSO=$(grep '^also ' "$SNAP" 2>/dev/null | sed "/^also own /d" || true)
+  else
+    _n=0
+    for _f in "$TARGETS".*; do
+      [ -f "$_f" ] || continue
+      # A spawn that was denied never starts: its record goes after an hour.
+      [ -z "$(find "$_f" -mmin +60 2>/dev/null)" ] || { rm -f "$_f" 2>/dev/null; continue; }
+      _own=$(grep -v '^also ' "$_f" 2>/dev/null || true)
+      [ -n "$_own" ] || _own=$REPO_ROOT
+      ROOTS="${ROOTS:+$ROOTS
+}$_own"
+      ALSO="${ALSO:+$ALSO
+}$(grep '^also for ' "$_f" 2>/dev/null)
+$(printf '%s\n' "$_own" | sed 's/^/also own /')
+$(grep '^also ' "$_f" 2>/dev/null | grep -v '^also for ')"
+      _n=$((_n + 1)) _last=$_f
+    done
+    ALSO=$(printf '%s\n' "$ALSO" | grep . || true)
+    ROOTS=$(printf '%s\n' "$ROOTS" | awk 'NF && !seen[$0]++')
+    # Alone, it is this agent's. With others it stays for their starts, and its own stop removes it.
+    [ "$_n" != 1 ] || rm -f "$_last" 2>/dev/null
   fi
   [ -n "$ROOTS" ] || ROOTS=$REPO_ROOT
   fingerprint > "$SNAP" 2>/dev/null || true
@@ -388,14 +402,21 @@ fi
 # measurement that never ran is the broken instrument this whole rail is about.
 [ -f "$SNAP" ] || exit 0
 
-# The trees the start measured, from its snapshot; a snapshot without them (0.63.1 or older) was the
-# cwd's repository.
-ROOTS=$(sed -n 's/^root //p' "$SNAP" 2>/dev/null || true)
-ALSO=$(grep '^also ' "$SNAP" 2>/dev/null || true)
+# The trees the start measured, from its snapshot, less those of another adversary's prompt; a snapshot
+# without them (0.63.1 or older) was the cwd's repository.
+BEFORE=$(cat "$SNAP" 2>/dev/null || true)
+GATE_PY="$(dirname "$0")/lib/subagent_gate.py"
+[ -f "$GATE_PY" ] || GATE_PY="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib/subagent_gate.py"
+set -- "$TARGETS".*
+if [ -f "$GATE_PY" ] && { [ -e "$1" ] || [ "$(printf '%s\n' "$BEFORE" | grep -c '^also for ')" -gt 1 ]; }; then
+  _own=$("$PY" "$GATE_PY" own "$SNAP" "$(printf '%s' "$FIRST" | cut -f4)" 2>/dev/null || true)
+  [ -z "$_own" ] || BEFORE=$_own
+fi
+ROOTS=$(printf '%s\n' "$BEFORE" | sed -n 's/^root //p')
+ALSO=$(printf '%s\n' "$BEFORE" | grep '^also ' || true)
 [ -n "$ROOTS" ] || ROOTS=$REPO_ROOT
 
 AFTER=$(fingerprint 2>/dev/null || true)
-BEFORE=$(cat "$SNAP" 2>/dev/null || true)
 # When this round began: the snapshot was last written by `start` or by the previous stop's re-arm.
 # Read before the re-arm below rewrites it; other_writer.py looks only at writes since then.
 START_TS=$("$PY" -c 'import os, sys; print(os.path.getmtime(sys.argv[1]))' "$SNAP" 2>/dev/null || echo 0)

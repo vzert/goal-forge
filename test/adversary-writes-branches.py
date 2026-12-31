@@ -253,6 +253,8 @@ CASES = [
     # with no change the rail stays silent, and a change beside it is still named.
     ("59-unreadable-file-no-change-silent", noop, None, "silent"),
     ("60-unreadable-file-plus-append-recorded", append_dirty, None, "recorded:tracked.txt"),
+    ("65-two-at-once-write-named-to-its-writer", "A", None, "recorded:<A>/tracked.txt silent"),
+    ("66-two-at-once-other-start-order", "B", None, "recorded:<A>/tracked.txt silent"),
 ]
 
 # SessionEnd cleanup (cleanup-run-dir.sh): name, setup, expected.
@@ -748,6 +750,46 @@ def worktree_case(hook, workdir, name, where):
     return tag
 
 
+def pair_case(hook, workdir, name, first):
+    """0.77.3: two adversaries spawned in one message, each on a worktree of its own; `first` starts first. The one of
+    A writes in A. -> what each stop records, A's then B's."""
+    root = make_repo(workdir, name)
+    tmp = tempfile.mkdtemp(prefix="tmp-" + name + "-", dir=workdir)
+    env = dict(os.environ, TMPDIR=tmp, XDG_STATE_HOME=os.path.join(tmp, "state"), LOCALAPPDATA=os.path.join(tmp, "state"),
+               HOME=os.path.join(tmp, "home"), USERPROFILE=os.path.join(tmp, "home"), CLAUDE_PLUGIN_ROOT=PLUGIN)
+    trees, asked = {}, {}
+    for who in "AB":
+        trees[who] = tempfile.mkdtemp(prefix="wt-%s-%s-" % (name, who), dir=workdir)
+        subprocess.run(GIT + ["-C", root, "worktree", "add", "-q", "-b", "review-" + who, trees[who]], check=True,
+                       capture_output=True)
+        asked[who] = "The work: %s/tracked.txt" % trees[who]
+
+    def run(mode, data):
+        return subprocess.run([BASH, hook, mode], input=data, capture_output=True, text=True, env=env, cwd=root, timeout=30)
+
+    for who in "AB":
+        run("spawn", spawn_payload(root, asked[who]))
+    for who in (first, "B" if first == "A" else "A"):
+        run("start", payload("SubagentStart", root, agent_id="agent-" + who))
+    with open(os.path.join(trees["A"], "tracked.txt"), "a") as f:
+        f.write("while reviewing I noticed a typo and fixed it\n")
+    out = []
+    for who in "AB":
+        tp = os.path.join(tmp, "agent-%s.jsonl" % who)
+        with open(tp, "w", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "user", "message": {"role": "user", "content": asked[who]}}) + "\n")
+        data = dict(json.loads(payload("SubagentStop", root, agent_id="agent-" + who)), agent_transcript_path=tp)
+        tag = classify(run("stop", json.dumps(data)), tmp)
+        findings = os.path.join(run_dir_of(tmp, "sess-abc"), "findings")
+        if os.path.exists(findings):
+            os.remove(findings)
+        for w, t in trees.items():
+            for p in sorted({t, os.path.realpath(t), t.replace("\\", "/"), os.path.realpath(t).replace("\\", "/")}, key=len, reverse=True):
+                tag = tag.replace(p, "<%s>" % w)
+        out.append(tag)
+    return " ".join(out)
+
+
 def record_write(tmp, sid, path, kind, original, output, error=False, when=None):
     """One successful (or failed) Write/Edit of `path` in session `sid`'s transcript, shaped like
     the harness's: a user line with the tool_result and its toolUseResult."""
@@ -858,6 +900,9 @@ def suite(hook, workdir, plugin=PLUGIN):
             continue
         if "46" <= name[:2] <= "49":
             rows.append((name, worktree_case(hook, workdir, name, mutate), expect))
+            continue
+        if name[:2] in ("65", "66"):
+            rows.append((name, pair_case(hook, workdir, name, mutate), expect))
             continue
         if "50" <= name[:2] <= "58":
             rows.append((name, other_case(hook, workdir, name, mutate), expect))

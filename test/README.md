@@ -723,6 +723,9 @@ that round is not (47); a prompt that names no path of the repository measures t
 repository as before (48); and a record is used by one round only, so the next adversary with no
 record measures the cwd again (49). Against 0.63.1, 46 and 47 change (`--expected 46,47`).
 
+Cases 65 and 66 (0.77.3): two adversaries spawned in one message, each on a worktree of its own, in both start orders.
+The write of one is recorded at its stop, and the other's stop stays silent. Both fail against 0.77.2.
+
 **Another session writing in the measured tree (0.65.0, p-2bf372e6e3)**, cases **50-58**. Between
 start and stop another session writes `tracked.txt` and its transcript (planted in the case's
 `~/.claude/projects/-other-project/`, `CLAUDE_CONFIG_DIR` pointed there) records the Write or Edit,
@@ -1154,7 +1157,7 @@ catches it: one after another, 47 mutations by 60 cases passed the 30-minute cap
 `temp-leak-check.py` on macOS CI (run 40008934280); now about 4 minutes on a Mac. Checked with a
 no-op mutation, which still comes out NOT CAUGHT.
 
-Since 0.77.2, 88 cases and 64 mutations: the prompt names a clone (61-75, 78, 79), each round through the real rail
+Since 0.77.2, cases 61-88: the prompt names a clone (61-75, 78, 79), each round through the real rail
 (`spawn`, `start`, `stop`, `record`). 61, 62, 67, 71, 73, 83, 84, 87 and 88 fail with 0.77.1's three files; the rest are controls: the
 hold covers that clone's content only (64, 65), a break or a later round that does not name it gives no hold (68,
 69, 72), a repository only cited does not touch the session's review (63, 66), and a repository that holds Claude
@@ -1165,8 +1168,13 @@ session's own trees are measured anew on a resume, as before: in the directory i
 worktree of the first round is gone (77). A project named beside the nested repository that was held does not
 take its place (80-82), and a nested repository the prompt names is held (83). 84 asks the gate about 1,500
 random histories with and without the clones on record, and only the refusal "not this repository" may change. In 85 and 86 two
-adversaries are spawned in one message, one per clone: a hold never counts for the clone of the other. In 87 and 88 the two spawn hooks run
+adversaries are spawned in one message, one per clone: a hold counts for its own clone and never for the other's. In 87 and 88 the two spawn hooks run
 at the same moment (a `grep` on PATH holds both with their file open), and neither record gets lines of the other.
+
+Since 0.77.3, 99 cases and 71 mutations: several adversaries at once on worktrees of one repository, in both start
+orders (89, 90, and 97, 98 with the verdict recorded before the rail's own stop, 99 for clones), one resumed while another waits (91), a spawn that was denied and never starts (92, and 95 once its
+record is an hour old), one of the two naming no tree (93), prompts the gate cannot match (94), and the same prompt sent twice (96). Against 0.77.2's
+two files 85, 86, 89, 90, 91, 94, 96, 97, 98 and 99 fail; 92, 93 and 95 are controls.
 
 
 ## `partner-scope-branches.py` — what the external partner can read (0.74.0, 0.75.0)

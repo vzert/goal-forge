@@ -6,6 +6,22 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.77.3] - 2026-12-31
+
+### Fixed
+
+- **Several goal-adversaries at once are each measured on their own trees.** There was one record of the trees a
+  prompt names, so of two adversaries spawned in one message the first to start took the second's: the external
+  partner could review a worktree whose reviewer had returned a break, taking it for held, and the notice of a write by
+  a reviewer missed it. On one machine 81 of 1,301 messages that spawn a goal-adversary spawn two or more. Now there
+  is one record per prompt; a round starts by measuring the trees of every record waiting, and keeps its own once its
+  transcript shows which prompt it was given.
+  - A clone that was held is reviewed also when several adversaries were spawned together, and one resumed while
+    another is about to start keeps its clone: two limits of 0.77.2, gone.
+  - With several waiting, each start measures the trees of all of them, so it takes longer.
+  - Not covered: when the prompt in the transcript is not the one that was sent (a teammate's is wrapped) and several
+    were waiting on different trees, the hold is of the session's repository only.
+
 ## [0.77.2] - 2026-12-27
 
 ### Fixed

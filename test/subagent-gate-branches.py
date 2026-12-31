@@ -17,7 +17,7 @@ and HOME, no network, no real ~/.claude.
 No predecessor exists (new in 0.66.0), so `--selftest` copies the plugin, applies one mutation at a
 time, and requires at least one case to notice.
 """
-import concurrent.futures, datetime, glob, json, os, re, shutil, subprocess, sys, tempfile
+import concurrent.futures, datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
 import tmp_cleanup  # this run's own TMPDIR, removed at exit (p-1a5a4e9828)
 import suite_env  # the codex sandbox hides root's uid (p-ea81b469fa)
 from suite_bash import BASH  # noqa: E402 — Git Bash on Windows, plain "bash" elsewhere
@@ -63,6 +63,7 @@ class Case:
             self.env.pop(k, None)
         os.makedirs(self.env["HOME"], exist_ok=True)
         self.n = 0
+        self.record_first = False  # the harness runs both SubagentStop hooks at once: either may end first
         self.prompt = ""  # what the running agent was asked: the first user message of its transcript
 
     def spawn(self, prompt, sid=SID):
@@ -84,11 +85,6 @@ class Case:
     def subagent(self, report, sid=SID, cwd=None, stop=False, cut=False):
         """One finished goal-adversary round, recorded as the harness would on SubagentStop (with
         stop=True the rail's own `stop` runs first, as it does beside `record`)."""
-        if stop:
-            payload = {"hook_event_name": "SubagentStop", "session_id": sid, "agent_type": "goalspec:goal-adversary",
-                       "agent_id": "a%d" % (self.n + 1), "cwd": self.repo}
-            subprocess.run([BASH, os.path.join(self.plugin, WATCH_REL), "stop"], input=json.dumps(payload),
-                           capture_output=True, text=True, env=self.env, cwd=self.repo)
         self.n += 1
         tp = os.path.join(self.tmp, "agent-%d.jsonl" % self.n)
         with open(tp, "w", encoding="utf-8") as fh:
@@ -96,6 +92,14 @@ class Case:
             fh.write(json.dumps({"type": "assistant", "message": {"content": [
                 {"type": "tool_use", "name": "SubagentHandback", "id": "h%d" % self.n,
                  "input": {"message": report}}]}}) + "\n")
+
+        def rail():
+            payload = {"hook_event_name": "SubagentStop", "session_id": sid, "agent_type": "goalspec:goal-adversary",
+                       "agent_id": "a%d" % self.n, "agent_transcript_path": tp, "cwd": self.repo}
+            subprocess.run([BASH, os.path.join(self.plugin, WATCH_REL), "stop"], input=json.dumps(payload),
+                           capture_output=True, text=True, env=self.env, cwd=self.repo)
+        if stop and not self.record_first:
+            rail()
         payload = {"hook_event_name": "SubagentStop", "session_id": sid, "agent_type": "goalspec:goal-adversary",
                    "agent_id": "a%d" % self.n, "agent_transcript_path": tp, "cwd": cwd or self.repo}
         env = self.env
@@ -112,6 +116,8 @@ class Case:
             env = dict(self.env, PATH=bindir + os.pathsep + self.env.get("PATH", ""))
         subprocess.run([BASH, os.path.join(self.plugin, HBV_REL), "record"], input=json.dumps(payload),
                        capture_output=True, text=True, env=env, cwd=self.repo)
+        if stop and self.record_first:
+            rail()
 
     def write(self, rel, text):
         p = os.path.join(self.repo, rel)
@@ -904,10 +910,11 @@ def c84(c):  # over random histories, the clones on record change no answer but 
     return out.stdout.strip() or "error: " + out.stderr[-200:]
 
 
-def c85(c, first="A", ends=("B", "A")):
+def c85(c, first="A", ends=("B", "A"), make=None, asked=lambda p: p):
     """Two adversaries spawned in one message, one per clone, before either starts: a hold counts for no clone but
     the one its own prompt named. The reviewer of A holds, the reviewer of B breaks."""
-    A, B_ = make_repo(os.path.join(c.tmp, "A"), "x = 'A'\n"), make_repo(os.path.join(c.tmp, "B"), "x = 'B'\n")
+    make = make or (lambda n: make_repo(os.path.join(c.tmp, n), "x = '%s'\n" % n))
+    A, B_ = make("A"), make("B")
     ask = {"A": "Review %s/work.py" % A, "B": "Review %s/work.py" % B_}
     c.spawn(ask["A"])
     c.spawn(ask["B"])
@@ -916,9 +923,9 @@ def c85(c, first="A", ends=("B", "A")):
         c.n = i
         c.begin()
     for who in ends:
-        c.n, c.prompt = order.index(who), ask[who]
+        c.n, c.prompt = order.index(who), asked(ask[who])
         c.subagent(H if who == "A" else B, stop=True)
-    return "A:%s B:%s own:%s" % (c.partner(cwd=A), c.partner(cwd=B_), c.partner())
+    return "A:%s B:%s own:%s" % tuple(c.partner(cwd=d, show=True) for d in (A, B_, c.repo))
 
 
 def c87(c, long=("A1", "A2")):
@@ -951,6 +958,77 @@ def c87(c, long=("A1", "A2")):
     c.begin()
     c.subagent(H, stop=True)
     return " ".join("%s:%s" % (n, c.partner(cwd=where[n])) for n in long + ("B1",)) + " own:" + c.partner()
+
+
+# 0.77.3: several adversaries at once, on worktrees of one repository. Each is measured on the trees of its own prompt.
+def c89(c, **kw):
+    return c85(c, make=lambda n: worktree(c, n, "x = '%s'\n" % n), **kw)
+
+
+def c97(c, case=c89, **kw):
+    c.record_first = True
+    return case(c, **kw)
+
+
+def c91(c):
+    """The reviewer of a clone is resumed while another, spawned on a worktree, has not started: both keep theirs."""
+    clone, wt = cloned(c), worktree(c, "wt", "x = 'wt'\n")
+    asked = c.prompt
+    c.spawn("Review %s/work.py" % wt)
+    waiting, c.prompt = c.prompt, asked
+    resumed(c, clone)
+    first = c.partner(cwd=clone)
+    c.prompt = waiting
+    c.begin()
+    c.subagent(H, stop=True)
+    return "%s,%s" % (first, c.partner(cwd=wt, show=True))
+
+
+def c92(c, age=0, wrap=""):
+    """A spawn that was denied never starts: the next review is of its own worktree. After an hour (`age`) its record is
+    gone, so a prompt that cannot be read is not in doubt either."""
+    A, B_ = worktree(c, "A", "x = 'A'\n"), worktree(c, "B", "x = 'B'\n")
+    c.spawn("Review %s/work.py" % A)
+    for p in glob.glob(os.path.join(c.tmp, "state", "**", "target-trees*"), recursive=True):
+        os.utime(p, (time.time() - age, time.time() - age))
+    c.spawn("Review %s/work.py" % B_)
+    c.prompt = wrap + c.prompt
+    c.begin()
+    c.subagent(H, stop=True)
+    return "A:%s B:%s" % (c.partner(cwd=A, show=True), c.partner(cwd=B_, show=True))
+
+
+def c96(c):
+    """The same prompt sent twice in one message: both reviewers are of the worktree it names."""
+    wt = worktree(c, "wt", "x = 'wt'\n")
+    for _ in range(2):
+        c.spawn("Review %s/work.py" % wt)
+    for i in range(2):
+        c.n = i
+        c.begin()
+    out = []
+    for i in range(2):
+        c.n = i
+        c.subagent(H, stop=True)
+        out.append(c.partner(cwd=wt, show=True))
+    left = glob.glob(os.path.join(c.tmp, "state", "**", "target-trees*"), recursive=True)
+    return ",".join(out) + (" left:%d" % len(left) if left else "")
+
+
+def c93(c, first="B"):
+    """Two at once, and the second's prompt names no tree: its hold is of this repository, not of the first's worktree."""
+    wt = worktree(c, "wt", "x = 'wt'\n")
+    ask = {"A": "Review %s/work.py" % wt, "B": "Review the work in this directory"}
+    c.spawn(ask["A"])
+    c.spawn(ask["B"])
+    order = [first, "B" if first == "A" else "A"]
+    for i in range(2):
+        c.n = i
+        c.begin()
+    for who, report in (("A", B), ("B", H)):
+        c.n, c.prompt = order.index(who), ask[who]
+        c.subagent(report, stop=True)
+    return "wt:%s own:%s" % (c.partner(cwd=wt, show=True), c.partner(show=True))
 
 
 # gate() on the same history with and without its `foreign` lines; git and the transcript are stubbed.
@@ -1094,11 +1172,23 @@ CASES = [
     ("82-project-edited-nested-held-runs-there", c82, "run-in:x = 'app'"),
     ("83-named-nested-repo-runs", c83, "run"),
     ("84-clones-change-only-that-refusal", c84, "same but for some refusals"),
-    ("85-two-at-once-hold-not-crossed", c85, "A:block B:block own:run"),
-    ("86-two-at-once-other-start-order", lambda c: c85(c, first="B"), "A:block B:block own:run"),
+    ("85-two-at-once-hold-not-crossed", c85, "A:run B:block own:run"),
+    ("86-two-at-once-other-start-order", lambda c: c85(c, first="B"), "A:run B:block own:run"),
     ("87-spawned-at-the-same-moment", c87, "A1:block A2:block B1:run own:run"),
     ("88-same-moment-longer-name", lambda c: c87(c, ("a-clone-with-a-longer-name",)),
      "a-clone-with-a-longer-name:block B1:run own:run"),
+    ("89-two-at-once-on-worktrees", c89, "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
+    ("90-two-at-once-on-worktrees-other-order", lambda c: c89(c, first="B"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
+    ("91-resumed-while-another-waits", c91, "run,run"),
+    ("92-denied-spawn-not-taken-for-the-next", c92, "A:run-in:x = 'B' B:run"),
+    ("93-two-at-once-one-names-no-tree", c93, "wt:run-in:x = 1 own:run"),
+    ("94-two-at-once-prompt-not-readable", lambda c: c89(c, asked=lambda p: "<teammate>" + p),
+     "A:run-in:x = 1 B:run-in:x = 1 own:run"),
+    ("95-record-of-a-denied-spawn-expires", lambda c: c92(c, age=7200, wrap="<teammate>"), "A:run-in:x = 'B' B:run"),
+    ("96-same-prompt-sent-twice", c96, "run,run"),
+    ("97-two-at-once-recorded-before-the-rail", c97, "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
+    ("99-clones-recorded-before-the-rail", lambda c: c97(c, c85), "A:run B:block own:run"),
+    ("98-the-same-other-order", lambda c: c97(c, first="B"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
 ]
 
 MUTATIONS = [
@@ -1168,15 +1258,25 @@ MUTATIONS = [
     ("cap refusal names no version", EXT_REL, '      [ -f "$GATE_PY" ] && CAP_WHY="$CAP_WHY [$(', '      false && CAP_WHY="$CAP_WHY [$('),
     ("clone not recorded", WATCH_REL, "        ALSO_N=$((ALSO_N + 1))\n", "        ALSO=\"\"\n"),
     ("clone counts as an own tree", WATCH_REL, '= "$MINE" ]; then', '= "$MINE" ] && false; then'),
-    ("clone lost at stop", WATCH_REL, "\nALSO=$(grep '^also ' \"$SNAP\" 2>/dev/null || true)", '\nALSO=""'),
+    ("clone lost at stop", WATCH_REL, "\nALSO=$(printf '%s\\n' \"$BEFORE\" | grep '^also ' || true)", '\nALSO=""'),
     ("config dir recorded", WATCH_REL, '        case "$CFG/" in "$_real"/*) continue ;; esac\n', ""),
     ("repo inside config dir recorded", WATCH_REL, '        [ -n "$CFG" ] && case "$_real/" in "$CFG"/*) continue ;; esac\n', ""),
-    ("resumed agent forgets the clone", WATCH_REL, "  elif [ -f \"$SNAP\" ]; then", "  elif false; then"),
-    ("resumed agent keeps the old root", WATCH_REL, "  elif [ -f \"$SNAP\" ]; then\n",
-     "  elif [ -f \"$SNAP\" ]; then\n    ROOTS=$(sed -n 's/^root //p' \"$SNAP\" 2>/dev/null || true)\n"),
-    ("hold counted for another prompt's clone", GATE_REL, "    if not mark or \"for \" + mark not in named:", "    if False:"),
-    ("spawn records share a temp file", WATCH_REL, '> "$TARGETS.tmp.$$" 2>/dev/null && mv -f "$TARGETS.tmp.$$"',
-     '> "$TARGETS.tmp" 2>/dev/null && mv -f "$TARGETS.tmp"'),
+    ("resumed agent forgets the clone", WATCH_REL, "    ALSO=$(grep '^also ' \"$SNAP\" 2>/dev/null | sed", "    ALSO=$(true | sed"),
+    ("resumed agent keeps the old root", WATCH_REL, "    ALSO=$(grep '^also ' \"$SNAP\" 2>/dev/null | sed",
+     "    ROOTS=$(sed -n 's/^root //p' \"$SNAP\" 2>/dev/null || true)\n    ALSO=$(grep '^also ' \"$SNAP\" 2>/dev/null | sed"),
+    ("hold counted for another prompt's clone", GATE_REL,
+     "    named = _groups(_snapshot(snap, agent_id)).get(prompt_mark(transcript), ([], []))[1]\n",
+     "    named = [r for g in _groups(_snapshot(snap, agent_id)).values() for r in g[1]]\n"),
+    ("hold counted for another prompt's worktree", GATE_REL, "    if len(groups) > 1:\n", "    if False:\n"),
+    ("unreadable prompt takes every tree", GATE_REL, "for own, _ in groups.values()}) > 1:", "for own, _ in groups.values()}) > 99:"),
+    ("resumed agent takes the record waiting", WATCH_REL, '  if [ -f "$SNAP" ]; then\n    # The same agent', '  if false; then\n    # The same agent'),
+    ("records of one prompt share a file", WATCH_REL, '"$TARGETS.$MARK.$$"', '"$TARGETS.$MARK"'),
+    ("own record left behind", GATE_REL, "            os.remove(left)\n            break\n", "            break\n"),
+    ("a record never expires", WATCH_REL, "-mmin +60", "-mmin +60000"),
+    ("a spawn that names no tree leaves no record", WATCH_REL, '  printf \'%s\\n\' "also for $MARK" "$ROOTS" "$ALSO" | grep . >',
+     '  [ -n "$ROOTS$ALSO" ] && printf \'%s\\n\' "also for $MARK" "$ROOTS" "$ALSO" | grep . >'),
+    ("spawn records share a temp file", WATCH_REL, '> "$SNAP_DIR/target-tmp.$$" 2>/dev/null \\\n    && mv -f "$SNAP_DIR/target-tmp.$$"',
+     '> "$SNAP_DIR/target-tmp" 2>/dev/null \\\n    && mv -f "$SNAP_DIR/target-tmp"'),
     ("missing clone held", GATE_REL, "    return [r for r in named if tops[r] and", "    return named\n    return [r for r in named if tops[r] and"),
     ("clone judged before the held tree", GATE_REL, "        held = held_elsewhere(here, trees)\n",
      "        held = None if here in foreign.get(last.get(\"agent\"), {}) else held_elsewhere(here, trees)\n"),

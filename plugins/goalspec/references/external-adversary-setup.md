@@ -45,11 +45,10 @@ reviews the held tree and the hook says so (0.68.4: 14 refusals there named such
 round cap still reads the config of the project the hook was run from, and counts its rounds there. A clone or
 another repository is reviewed when the subagent's prompt named an absolute path in it and the hook is run
 from it (0.77.2; up to 3 per round, the path with no spaces, never one that holds Claude Code's config
-directory or is inside it; an agent resumed with a message keeps the ones its prompt named, unless another
-adversary is spawned and has not started yet: then its clone gets `NOT RUN`). Its
+directory or is inside it; an agent resumed with a message keeps the ones its prompt named). Its
 own content decides, and it counts only where the hook would otherwise answer that the hold is of another
-repository: a held worktree or nested repository goes first. Spawn one adversary at a time for it: of several in one
-message, a clone that was held may still be refused. The session itself
+repository: a held worktree or nested repository goes first. Several adversaries
+spawned in one message are each held to the trees of their own prompt (0.77.3). The session itself
 must be in a git repository. "Content" is everything git would add, ignored files left out. Three changes do not
 count: a commit of the held content, this session's `.goalspec/` files, and (0.67.0) a change that
 no tool call of this session or its subagents made after the hold. Every other change counts,
