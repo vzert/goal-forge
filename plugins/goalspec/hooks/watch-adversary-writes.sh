@@ -233,7 +233,9 @@ EOF_PATHS
   [ -z "$ALSO" ] || ALSO="also for $(printf '%s' "$FIRST" | cut -f4)
 $ALSO"
   if [ -n "$ROOTS$ALSO" ]; then
-    printf '%s\n' "$ROOTS" "$ALSO" | grep . > "$TARGETS.tmp" 2>/dev/null && mv -f "$TARGETS.tmp" "$TARGETS" 2>/dev/null
+    # A temp name of its own: two of these hooks started at the same moment wrote one file, and the record came
+    # out with the top of one and the tail of the other (adversary round, 0.77.2).
+    printf '%s\n' "$ROOTS" "$ALSO" | grep . > "$TARGETS.tmp.$$" 2>/dev/null && mv -f "$TARGETS.tmp.$$" "$TARGETS" 2>/dev/null
   else
     rm -f "$TARGETS" 2>/dev/null
   fi

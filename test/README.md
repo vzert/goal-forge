@@ -1135,8 +1135,8 @@ catches it: one after another, 47 mutations by 60 cases passed the 30-minute cap
 `temp-leak-check.py` on macOS CI (run 40008934280); now about 4 minutes on a Mac. Checked with a
 no-op mutation, which still comes out NOT CAUGHT.
 
-Since 0.77.2, 86 cases and 63 mutations: the prompt names a clone (61-75, 78, 79), each round through the real rail
-(`spawn`, `start`, `stop`, `record`). 61, 62, 67, 71, 73, 83 and 84 fail with 0.77.1's three files; the rest are controls: the
+Since 0.77.2, 88 cases and 64 mutations: the prompt names a clone (61-75, 78, 79), each round through the real rail
+(`spawn`, `start`, `stop`, `record`). 61, 62, 67, 71, 73, 83, 84, 87 and 88 fail with 0.77.1's three files; the rest are controls: the
 hold covers that clone's content only (64, 65), a break or a later round that does not name it gives no hold (68,
 69, 72), a repository only cited does not touch the session's review (63, 66), and a repository that holds Claude
 Code's config directory, or sits in it, is not recorded (70). An agent resumed with a message keeps the clone it was
@@ -1146,7 +1146,8 @@ session's own trees are measured anew on a resume, as before: in the directory i
 worktree of the first round is gone (77). A project named beside the nested repository that was held does not
 take its place (80-82), and a nested repository the prompt names is held (83). 84 asks the gate about 1,500
 random histories with and without the clones on record, and only the refusal "not this repository" may change. In 85 and 86 two
-adversaries are spawned in one message, one per clone: a hold never counts for the clone of the other.
+adversaries are spawned in one message, one per clone: a hold never counts for the clone of the other. In 87 and 88 the two spawn hooks run
+at the same moment (a `grep` on PATH holds both with their file open), and neither record gets lines of the other.
 
 
 ## `partner-scope-branches.py` — what the external partner can read (0.74.0, 0.75.0)

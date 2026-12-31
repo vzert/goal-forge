@@ -920,6 +920,38 @@ def c85(c, first="A", ends=("B", "A")):
     return "A:%s B:%s own:%s" % (c.partner(cwd=A), c.partner(cwd=B_), c.partner())
 
 
+def c87(c, long=("A1", "A2")):
+    """The two spawn hooks at the same moment: both have the file they write open before either writes. The first
+    prompt names `long`, the second B1. The reviewer of B1 starts, and holds: nothing of the first prompt may be
+    in its record, and the session's own repository is still held."""
+    bindir, sync = os.path.join(c.tmp, "syncbin"), os.path.join(c.tmp, "sync")
+    os.makedirs(bindir)
+    os.makedirs(sync)
+    with open(os.path.join(bindir, "grep"), "w") as fh:  # `grep .` is what writes the record
+        fh.write('#!/bin/bash\n[ "$*" = "." ] || exec %s "$@"\ndata=$(cat); : > "$SYNC/$WHO.open"\n'
+                 'for _ in $(seq 200); do [ -e "$SYNC/$WAIT" ] && break; sleep .05; done\n'
+                 'printf "%%s\\n" "$data"\n' % shutil.which("grep"))
+    os.chmod(os.path.join(bindir, "grep"), 0o755)
+    where = {n: make_repo(os.path.join(c.tmp, n), "x = '%s'\n" % n) for n in long + ("B1",)}
+    ask = [" ".join("Review %s/work.py" % where[n] for n in names) for names in (long, ("B1",))]
+    procs = []
+    for who, wait, prompt in (("first", "second.open", ask[0]), ("second", "first.done", ask[1])):
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "session_id": SID, "cwd": c.repo,
+                   "tool_input": {"subagent_type": "goalspec:goal-adversary", "prompt": prompt}}
+        procs.append(subprocess.Popen(
+            [BASH, os.path.join(c.plugin, WATCH_REL), "spawn"], stdin=subprocess.PIPE, text=True, cwd=c.repo,
+            env=dict(c.env, PATH=bindir + os.pathsep + c.env["PATH"], SYNC=sync, WHO=who, WAIT=wait)))
+        procs[-1].stdin.write(json.dumps(payload))
+        procs[-1].stdin.close()
+    procs[0].wait()
+    open(os.path.join(sync, "first.done"), "w").close()
+    procs[1].wait()
+    c.prompt = ask[1]
+    c.begin()
+    c.subagent(H, stop=True)
+    return " ".join("%s:%s" % (n, c.partner(cwd=where[n])) for n in long + ("B1",)) + " own:" + c.partner()
+
+
 # gate() on the same history with and without its `foreign` lines; git and the transcript are stubbed.
 INVARIANT = r"""
 import json, os, random, sys
@@ -1063,6 +1095,9 @@ CASES = [
     ("84-clones-change-only-that-refusal", c84, "same but for some refusals"),
     ("85-two-at-once-hold-not-crossed", c85, "A:block B:block own:run"),
     ("86-two-at-once-other-start-order", lambda c: c85(c, first="B"), "A:block B:block own:run"),
+    ("87-spawned-at-the-same-moment", c87, "A1:block A2:block B1:run own:run"),
+    ("88-same-moment-longer-name", lambda c: c87(c, ("a-clone-with-a-longer-name",)),
+     "a-clone-with-a-longer-name:block B1:run own:run"),
 ]
 
 MUTATIONS = [
@@ -1139,6 +1174,8 @@ MUTATIONS = [
     ("resumed agent keeps the old root", WATCH_REL, "  elif [ -f \"$SNAP\" ]; then\n",
      "  elif [ -f \"$SNAP\" ]; then\n    ROOTS=$(sed -n 's/^root //p' \"$SNAP\" 2>/dev/null || true)\n"),
     ("hold counted for another prompt's clone", GATE_REL, "    if not mark or \"for \" + mark not in named:", "    if False:"),
+    ("spawn records share a temp file", WATCH_REL, '> "$TARGETS.tmp.$$" 2>/dev/null && mv -f "$TARGETS.tmp.$$"',
+     '> "$TARGETS.tmp" 2>/dev/null && mv -f "$TARGETS.tmp"'),
     ("missing clone held", GATE_REL, "    return [r for r in named if tops[r] and", "    return named\n    return [r for r in named if tops[r] and"),
     ("clone judged before the held tree", GATE_REL, "        held = held_elsewhere(here, trees)\n",
      "        held = None if here in foreign.get(last.get(\"agent\"), {}) else held_elsewhere(here, trees)\n"),
@@ -1162,7 +1199,7 @@ def suite(plugin, first_miss=False):
     # Windows has no mode bits: a chmod 000 file is still readable there. Shown, never dropped.
     nt_skip = {"19": "mode bits", "29": "mode bits", "42": "a bash git on PATH",
                "43": "a bash git on PATH", "44": "a bash git on PATH",
-               "71": "a bash git on PATH"} if os.name == "nt" else {}
+               "71": "a bash git on PATH", "87": "a bash grep on PATH", "88": "a bash grep on PATH"} if os.name == "nt" else {}
     for name, fn, want in CASES:
         if name[:2] in nt_skip:
             rows.append((name, "skipped (windows): " + nt_skip[name[:2]], "skipped (windows): " + nt_skip[name[:2]]))
