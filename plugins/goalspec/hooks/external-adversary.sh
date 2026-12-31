@@ -597,10 +597,29 @@ normal use), named_in_threat_model, documented_as_supported, or none. A line of 
 hole is evidence of the hole, not of the actor: then actor_evidence is none. Use not_applicable for
 any other trigger.
 repro: the command or steps that show it. root: a short kebab-case name of the root cause, the same
-words each time you meet the same root. new_scenario: true only when this finding brings a failing
-scenario that differs from one already raised on the same root.
+words each time you meet the same root.
+written_rule: the severity rule above that makes this finding MINOR, when one of these two does.
+stale_figure: a figure in the record moved and its current value still meets its criterion; fill
+claimed_value (as written), current_value (as you re-derived it) and criterion_still_met.
+pending_decision: a decision of the human that has not been asked yet while the action it governs has
+not happened; fill pending_decision_text (the decision, quoted) and governed_action_happened. Fill
+those fields with what you found whatever the rule: leave the two values empty when the finding is
+not about a figure, and the decision empty when it is not about one. rule_exception: shown_to_human
+(the figure was shown to a human to obtain a decision), criterion_threshold (the figure is the
+threshold of the criterion), claims_action_happened (the text says something was done, asked or
+authorized and it was not), or none.
+relation and previous: how this round relates to the earlier findings listed below, if any. With none
+listed, relation is first_round, previous_id is empty and previous is an empty list.
 criterion: the success criterion it breaks, or none. introduced_by_change: true when the change under
 review caused it. attacks: every angle you were given or chose, with its outcome."
+  # What the earlier rounds of this cycle found (0.79.0). Each round is a new codex session, so it could
+  # not say whether a finding was fixed. Fail-open: with no text the prompt stays as it was.
+  ADV_PREVIOUS=$("$PY" "$REVIEW_PY" previous "$REVIEW_REPO" 2>/dev/null || true)
+  if [ -n "$ADV_PREVIOUS" ]; then
+    PROMPT="$PROMPT
+
+$ADV_PREVIOUS"
+  fi
 fi
 
 # Partners burn findings on the limits of their own sandbox, systematically (two consecutive

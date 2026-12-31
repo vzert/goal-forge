@@ -102,7 +102,7 @@ hermetic suites do not have. Whether that trade is worth it is open. To sanity-c
    SubagentStop payloads, per-case state directory; new in 0.66.0 with no predecessor, so run
    `--selftest` too), and `python3 test/external-schema-branches.py` (the structured answer and the
    round cap of the external partner: a fake codex writes a chosen JSON answer, and the cases assert
-   the severity the hook computed, the repeated-root and NOT CONVERGED rules, and the cap per
+   the severity the hook computed, the two written rules, what round 2 is told of round 1, NOT CONVERGED, and the cap per
    goal-spec cycle — hermetic, per-case state directory; new in 0.68.0 with no predecessor, so run
    `--selftest` too).
    And `python3 test/partner-scope-branches.py` (what the external partner can read: the default closes

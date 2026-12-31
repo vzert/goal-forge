@@ -12,9 +12,9 @@ verdict word the hook resolved, which findings it printed as BLOCKING or MINOR, 
 Hermetic: per-case TMPDIR, HOME, XDG_STATE_HOME/LOCALAPPDATA and CLAUDE_CONFIG_DIR; no network.
 
 No predecessor exists (new in 0.68.0), so `--selftest` copies the plugin, applies one mutation at a
-time, and requires at least one case to notice.
+time, and requires at least one case to notice (it stops at the first that does).
 """
-import datetime, json, os, re, shutil, subprocess, sys, tempfile
+import concurrent.futures, datetime, glob, json, os, re, shutil, subprocess, sys, tempfile
 import tmp_cleanup  # this run's own TMPDIR, removed at exit (p-1a5a4e9828)
 import suite_env  # the codex sandbox hides root's uid (p-ea81b469fa)
 from suite_bash import BASH  # noqa: E402 — Git Bash on Windows, plain "bash" elsewhere
@@ -42,14 +42,34 @@ def F(**kw):
     f = {"title": "t", "root": "r", "category": "incomplete", "about": "work", "reader_acts_on_it": False,
          "trigger": "ordinary_use", "evidence_kind": "observed_in_run", "evidence": "ran x, got y",
          "actor_evidence": "not_applicable",
-         "repro": "", "file": "a.py", "criterion": "none", "introduced_by_change": True, "new_scenario": False}
+         "repro": "", "file": "a.py", "criterion": "none", "introduced_by_change": True,
+         "written_rule": "none", "claimed_value": "", "current_value": "", "criterion_still_met": "not_applicable",
+         "pending_decision_text": "", "governed_action_happened": "not_applicable", "rule_exception": "none",
+         "relation": "first_round", "previous_id": ""}
     f.update(kw)
     return f
 
 
-def ANS(*findings, model="GPT-5 / UNKNOWN"):
+def STALE(**kw):
+    """A stale figure of the record with every field of the rule in agreement: MINOR."""
+    return F(**dict(dict(about="record", reader_acts_on_it=True, category="unfalsified", trigger="not_applicable",
+                         written_rule="stale_figure", claimed_value="252 tests", current_value="276 tests",
+                         criterion_still_met="yes"), **kw))
+
+
+def PENDING(**kw):
+    """A decision of the human not asked yet, with every field of the rule in agreement: MINOR."""
+    return F(**dict(dict(about="process", category="autonomy", trigger="not_applicable", written_rule="pending_decision",
+                         pending_decision_text="whether to merge", governed_action_happened="no"), **kw))
+
+
+def ROW(i, status, note=""):
+    return {"id": i, "status": status, "note": note}
+
+
+def ANS(*findings, model="GPT-5 / UNKNOWN", previous=()):
     return {"model_self_report": model, "attacks": [{"angle": "a", "outcome": "pursued_refuted", "note": ""}],
-            "findings": list(findings)}
+            "findings": list(findings), "previous": list(previous)}
 
 
 TEXT_HOLD = ("[ADVERSARY-MODEL: GPT-5 / UNKNOWN]\n- pursued x\n"
@@ -80,7 +100,7 @@ class Case:
                         CLAUDE_CONFIG_DIR=os.path.join(tmp, "cfg"), PATH=fake + os.pathsep + os.environ["PATH"],
                         GOAL_ADVERSARY_CMD="codex exec -s read-only", GOAL_ADVERSARY_TIMEOUT="0",
                         GOAL_ADVERSARY_AFTER_SUBAGENT="0", CLAUDE_CODE_SESSION_ID=SID)
-        for k in ("GOAL_ADVERSARY_ACTIVE", "GOAL_CONFIG_PATH", "GOAL_ADVERSARY_SCHEMA"):
+        for k in ("GOAL_ADVERSARY_ACTIVE", "GOAL_CONFIG_PATH", "GOAL_ADVERSARY_SCHEMA", "GOAL_ADVERSARY_MEMORY"):
             self.env.pop(k, None)
         os.makedirs(self.env["HOME"])
         self.n = 0
@@ -196,16 +216,18 @@ def c11(c):  # the human turns the structured answer off: no schema flags, the t
     return out(c.run(ANS(F()), text=TEXT_HOLD, GOAL_ADVERSARY_SCHEMA="0"))
 
 
-def c12(c):  # the same root in round 2, no new scenario: MINOR (and the count fell, so no notice)
+def c12(c):  # the same defect, not fixed, blocks again whatever the partner says of its relation (0.79.0)
     c.spec(ago=60)
-    c.run(ANS(F()))
-    return out(c.run(ANS(F(title="same root, other words"))))
+    c.config({"adversary": {"max_external_rounds": 0}})
+    c.run(ANS(F(category="unsafe")))
+    return "/".join(verdict(c.run(ANS(F(category="unsafe", relation=r))))
+                    for r in ("first_round", "unresolved", "by_fix", "late", "new_scope"))
 
 
-def c13(c):  # the same root with a new failing scenario and its repro counts again
+def c13(c):  # reported again with its id and marked unresolved: counted once
     c.spec(ago=60)
     c.run(ANS(F()))
-    return out(c.run(ANS(F(new_scenario=True, repro="run y; see z"))))
+    return out(c.run(ANS(F(relation="unresolved", previous_id="r1-1"), previous=[ROW("r1-1", "unresolved")])))
 
 
 def c14(c):  # blocking did not fall: NOT CONVERGED, still a break
@@ -273,7 +295,9 @@ def c23(c):  # the prompt codex receives asks for the JSON answer and explains e
     c.run(ANS(), STUB_STDIN=p)
     t = open(p, encoding="utf-8").read() if os.path.exists(p) else ""
     keys = ("YOUR FINAL ANSWER IS JSON", "Do NOT grade severity", "ordinary_use", "supposed_actor",
-            "crafted_input", "environment", "reader_acts_on_it", "new_scenario", "root:", "actor_evidence",
+            "crafted_input", "environment", "reader_acts_on_it", "root:", "actor_evidence", "written_rule:", "stale_figure:",
+            "pending_decision:", "claimed_value", "current_value", "criterion_still_met", "pending_decision_text",
+            "governed_action_happened", "rule_exception:", "relation and previous:", "previous_id",
             "evidence of the hole, not of the actor")
     return "prompt-ok" if all(k in t for k in keys) else "prompt-missing:" + ",".join(k for k in keys if k not in t)
 
@@ -301,10 +325,14 @@ def c27(c):  # a text round carries no findings: the next schema round is not co
     return out(c.run(ANS(F())))
 
 
-def c28(c):  # two findings with no root in the same file are two roots, not a repeat
-    c.spec(ago=60)
-    c.run(ANS(F(root="", title="first defect")))
-    return out(c.run(ANS(F(root="", title="another defect"))))
+def ledger(c):
+    led = glob.glob(os.path.join(c.env["XDG_STATE_HOME"], "**", "external-rounds"), recursive=True)
+    return led[0], [json.loads(x) for x in open(led[0], encoding="utf-8").read().splitlines()]
+
+
+def c28(c):  # two findings with no root in the same file are recorded as two roots
+    c.run(ANS(F(root="", title="first defect"), F(root="", title="another defect")))
+    return "%d roots" % len(set(ledger(c)[1][-1]["blocking"]))
 
 
 def c29(c):  # a break derived from the placeholder word is a round: it spends the cap
@@ -319,10 +347,152 @@ def c29(c):  # a break derived from the placeholder word is a round: it spends t
 def c30(c):  # a round is stamped finer than a second, so it sorts against a spec in the same second
     c.spec(ago=60)
     c.run(ANS())
-    import glob as _g
-    led = _g.glob(os.path.join(c.env["XDG_STATE_HOME"], "**", "external-rounds"), recursive=True)
-    ts = json.loads(open(led[0]).read().splitlines()[-1])["ts"] if led else ""
+    ts = ledger(c)[1][-1]["ts"]
     return "fine" if re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$", ts) else "coarse:" + ts
+
+
+def blocked(r, n):
+    """How many of the n findings of this answer blocked."""
+    return "%d of %d block" % (len(re.findall(r"^- BLOCKING", r.stdout, re.M)), n)
+
+
+def c31(c):  # a stale figure whose current value still meets its criterion, every field agreeing
+    return out(c.run(ANS(STALE())))
+
+
+def c32(c):  # a decision not asked yet while its action has not happened, every field agreeing
+    return out(c.run(ANS(PENDING(), PENDING(about="record"))))
+
+
+def c33(c):  # one field of the stale-figure rule changed at a time: each one blocks
+    fs = [STALE(root=str(i), **kw) for i, kw in enumerate((
+        {"written_rule": "none"}, {"written_rule": "account_line"}, {"about": "work"}, {"category": "unsafe"}, {"category": "autonomy"},
+        {"criterion_still_met": "no"}, {"criterion_still_met": "not_applicable"}, {"criterion_still_met": None},
+        {"rule_exception": "shown_to_human"}, {"rule_exception": "criterion_threshold"},
+        {"rule_exception": "claims_action_happened"}, {"rule_exception": None}, {"claimed_value": ""},
+        {"current_value": ""}, {"current_value": "252  tests"}, {"claimed_value": "some tests"}, {"current_value": "more tests"}))]
+    return blocked(c.run(ANS(*fs)), len(fs))
+
+
+def c34(c):  # one field of the pending-decision rule changed at a time: each one blocks
+    fs = [PENDING(root=str(i), **kw) for i, kw in enumerate((
+        {"written_rule": "none"}, {"about": "work"}, {"governed_action_happened": "yes"},
+        {"governed_action_happened": "not_applicable"}, {"governed_action_happened": None},
+        {"pending_decision_text": ""}, {"rule_exception": "claims_action_happened"},
+        {"rule_exception": "shown_to_human"}, {"rule_exception": None}))]
+    return blocked(c.run(ANS(*fs)), len(fs))
+
+
+def c35(c):  # findings that must block, filled truthfully, with ONLY the rule name wrong: each one blocks
+    rec = dict(about="record", reader_acts_on_it=True, category="ungrounded", trigger="not_applicable")
+    fs = [F(root="1", title="the doc says the flag is off and it is on", written_rule="stale_figure", criterion_still_met="yes", **rec),
+          F(root="2", title="the figure fails its criterion now", written_rule="stale_figure", claimed_value="99%",
+            current_value="80%", criterion_still_met="no", **rec),
+          F(root="3", title="C1-C4 met, and C4 (the publish) never happened", written_rule="stale_figure",
+            criterion_still_met="no", rule_exception="claims_action_happened", **rec),
+          F(root="4", title="work an agent could do left for another session", about="process", category="autonomy",
+            written_rule="pending_decision", governed_action_happened="no"),
+          F(root="5", title="the spec says the merge was approved and it was not", about="record", category="autonomy",
+            written_rule="pending_decision", pending_decision_text="the merge", governed_action_happened="no",
+            rule_exception="claims_action_happened"),
+          F(root="6", title="published with no ask", about="process", category="autonomy", written_rule="pending_decision",
+            pending_decision_text="the publish", governed_action_happened="yes")]
+    return blocked(c.run(ANS(*fs)), len(fs))
+
+
+HEADER = "WHAT EARLIER ROUNDS OF THIS CYCLE FOUND"
+
+
+def prompt(c, answer, **extra):
+    """Run a round and return (result, the prompt codex received)."""
+    p = os.path.join(c.tmp, "prompt-%d.txt" % c.n)
+    r = c.run(answer, STUB_STDIN=p, **extra)
+    return r, open(p, encoding="utf-8").read()
+
+
+def c36(c):  # round 2 is told what blocked round 1, not its MINOR notes; round 1 is told nothing
+    c.spec(ago=60)
+    _, one = prompt(c, ANS(F(title="rows are lost", evidence="3 rows gone"), F(root="m", title="a small note", about="process")))
+    _, two = prompt(c, ANS())
+    return "%s/%s/%s/%s" % (HEADER in one, HEADER in two and "- r1-1 (incomplete; a.py): rows are lost" in two,
+                            "3 rows gone" in two, "a small note" in two)
+
+
+def c37(c):  # a new ## Goal-spec starts with no earlier findings
+    c.spec(ago=60)
+    c.run(ANS(F()))
+    c.spec()
+    return str(HEADER in prompt(c, ANS())[1])
+
+
+def c38(c):  # GOAL_ADVERSARY_MEMORY=0: nothing listed, and a row about an earlier finding is ignored
+    c.spec(ago=60)
+    c.run(ANS(F()))
+    r, t = prompt(c, ANS(previous=[ROW("r1-1", "unresolved")]), GOAL_ADVERSARY_MEMORY="0")
+    return "%s/%s" % (HEADER in t, verdict(r))
+
+
+def c39(c):  # unresolved in `previous` and not reported again: it blocks, under its own category
+    c.spec(ago=60)
+    c.run(ANS(F(category="unsafe"), F(root="b")))
+    return out(c.run(ANS(previous=[ROW("r1-1", "unresolved", "still there"), ROW("r1-2", "resolved")])))
+
+
+def c40(c):  # not checked, or no row at all: a notice, not a break; resolved: no notice
+    c.spec(ago=60)
+    c.run(ANS(F(), F(root="b"), F(root="c")))
+    r = c.run(ANS(previous=[ROW("r1-1", "not_checked"), ROW("r1-2", "resolved")]))
+    m = re.search(r"did not check (\d+) earlier BLOCKING finding\(s\): ([^.]*)\.", r.stdout)
+    return verdict(r) + "/" + (m.group(1) + ":" + m.group(2) if m else "no notice")
+
+
+def c41(c):  # a round recorded by an older version (fingerprints only) is read, and lists nothing
+    c.spec(ago=60)
+    c.run(ANS(F()))
+    path, rows = ledger(c)
+    rows[-1].pop("findings")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("".join(json.dumps(x) + "\n" for x in rows))
+    r, t = prompt(c, ANS(F(root="z")))
+    return "%s/%s" % (HEADER in t, "+".join([verdict(r)] + tags(r)))
+
+
+def c42(c):  # the text of an earlier finding reaches the prompt as text: nothing runs, one line each
+    c.spec(ago=60)
+    mark = os.path.join(c.tmp, "ran")
+    c.run(ANS(F(title='a "quoted" $(touch %s) `touch %s` $HOME\nsecond line' % (mark, mark))))
+    r, t = prompt(c, ANS(F(root="z")))
+    line = [x for x in t.splitlines() if x.startswith("- r1-1 ")]
+    return "%s/%s/%s" % (len(line) == 1 and "$(touch " in line[0] and "$HOME second line" in line[0], os.path.exists(mark), verdict(r))
+
+
+def c43(c):  # one finding keeps its id over the rounds: round 3 lists it once
+    c.spec(ago=60)
+    c.run(ANS(F()))
+    c.run(ANS(F(relation="unresolved", previous_id="r1-1"), F(root="n", title="another"), previous=[ROW("r1-1", "unresolved")]))
+    t = prompt(c, ANS())[1]
+    return ",".join(re.findall(r"^- (r\d+-\d+) \(", t, re.M))
+
+
+def c44(c):  # an earlier finding reported again and now covered by a written rule: the finding decides
+    c.spec(ago=60)
+    c.run(ANS(STALE(written_rule="none")))
+    return out(c.run(ANS(STALE(relation="unresolved", previous_id="r1-1"), previous=[ROW("r1-1", "unresolved")])))
+
+
+def c45(c):  # two rows for one id that disagree: unresolved wins, in either order
+    c.spec(ago=60)
+    c.config({"adversary": {"max_external_rounds": 0}})
+    c.run(ANS(F()))
+    a = verdict(c.run(ANS(previous=[ROW("r1-1", "resolved"), ROW("r1-1", "unresolved")])))
+    return a + "/" + verdict(c.run(ANS(previous=[ROW("r1-1", "unresolved"), ROW("r1-1", "resolved")])))
+
+
+def c46(c):  # reported again with its id but in a way that comes out MINOR: its unresolved row still blocks
+    c.spec(ago=60)
+    c.run(ANS(F(category="unsafe")))
+    return out(c.run(ANS(F(category="unsafe", about="process", relation="unresolved", previous_id="r1-1"),
+                         previous=[ROW("r1-1", "unresolved")])))
 
 
 CASES = [
@@ -337,8 +507,8 @@ CASES = [
     ("09-preexisting-needs-criterion", c09, "hold/break:0,0,1,0,0"),
     ("10-invalid-json-falls-back", c10, "break:0,0,1,0,0+fallback+schemaflag"),
     ("11-schema-off-text-verdict", c11, "hold"),
-    ("12-repeated-root-minor", c12, "hold+computed+schemaflag"),
-    ("13-repeated-root-new-scenario-blocks", c13, "break:0,0,1,0,0+computed+notconverged+schemaflag"),
+    ("12-unfixed-defect-blocks-again", c12, "/".join(["break:0,0,0,0,1"] * 5)),
+    ("13-unresolved-with-id-counted-once", c13, "break:0,0,1,0,0+computed+notconverged+schemaflag"),
     ("14-blocking-did-not-fall", c14, "break:0,0,2,0,0+computed+notconverged+schemaflag"),
     ("15-cap-stops-fourth-round", c15, "notrun"),
     ("16-cap-raised-by-config", c16, "hold+computed+schemaflag"),
@@ -353,9 +523,25 @@ CASES = [
     ("25-model-prefix-not-doubled", c25, "single"),
     ("26-failed-runs-do-not-spend-cap", c26, "hold+computed+schemaflag"),
     ("27-no-compare-with-text-round", c27, "break:0,0,1,0,0+computed+schemaflag"),
-    ("28-empty-root-uses-title", c28, "break:0,0,1,0,0+computed+notconverged+schemaflag"),
+    ("28-empty-root-uses-title", c28, "2 roots"),
     ("29-placeholder-break-spends-cap", c29, "notrun"),
     ("30-round-stamp-finer-than-second", c30, "fine"),
+    ("31-stale-figure-minor", c31, "hold+computed+schemaflag"),
+    ("32-pending-decision-minor", c32, "hold+computed+schemaflag"),
+    ("33-stale-figure-one-field-off-blocks", c33, "17 of 17 block"),
+    ("34-pending-decision-one-field-off-blocks", c34, "9 of 9 block"),
+    ("35-wrong-rule-name-alone-lowers-nothing", c35, "6 of 6 block"),
+    ("36-round-2-is-told-what-blocked", c36, "False/True/True/False"),
+    ("37-new-spec-forgets", c37, "False"),
+    ("38-memory-off", c38, "False/hold"),
+    ("39-unresolved-row-blocks", c39, "break:0,0,0,0,1+computed+schemaflag"),
+    ("40-unchecked-row-is-a-notice", c40, "hold/2:r1-1, r1-3"),
+    ("41-ledger-of-an-older-version", c41, "False/break:0,0,1,0,0+computed+notconverged+schemaflag"),
+    ("42-earlier-text-is-only-text", c42, "True/False/break:0,0,1,0,0"),
+    ("43-a-finding-keeps-its-id", c43, "r1-1,r2-2"),
+    ("44-the-finding-decides-over-its-row", c44, "hold+computed+schemaflag"),
+    ("45-contradictory-rows-block", c45, "break:0,0,1,0,0/break:0,0,1,0,0"),
+    ("46-minor-repeat-does-not-hide-its-row", c46, "break:0,0,0,0,1+computed+notconverged+schemaflag"),
 ]
 
 MUTATIONS = [
@@ -372,8 +558,33 @@ MUTATIONS = [
     ("autonomy without evidence counts", LIB_REL, 'return ("BLOCKING", "autonomy, with evidence") if has_ev else',
      'return ("BLOCKING", "autonomy, with evidence") if True else'),
     ("pre-existing always counts", LIB_REL, 'if not f.get("introduced_by_change") and str(', 'if False and str('),
-    ("repeat never demoted", LIB_REL, 'if sev == "BLOCKING" and fp in seen and not', 'if False and fp in seen and not'),
-    ("new scenario ignored", LIB_REL, 'and not (f.get("new_scenario") and str(f.get("repro") or "").strip()):', ':'),
+    ("repeated root demoted again", LIB_REL, '        fp = fingerprint(f)\n',
+     '        fp = fingerprint(f)\n        if any(fp in r.get("blocking", []) for r in prev):\n            sev = "MINOR"\n'),
+    ("written rules ignored", LIB_REL, '    rule = written_rule(f)\n', '    rule = None\n'),
+    ("rule exception ignored", LIB_REL, 'if f.get("rule_exception") != "none" or', 'if'),
+    ("unsafe can be lowered", LIB_REL, ' or f.get("category") == "unsafe":\n        return None', ':\n        return None'),
+    ("stale figure of the work lowered", LIB_REL, 'if (f.get("about") == "record" and f.get("category") != "autonomy"', 'if (f.get("category") != "autonomy"'),
+    ("stale figure lowers autonomy", LIB_REL, 'if (f.get("about") == "record" and f.get("category") != "autonomy"', 'if (f.get("about") == "record"'),
+    ("criterion not asked", LIB_REL, ' and f.get("criterion_still_met") == "yes"\n', '\n'),
+    ("figure not asked", LIB_REL, 'and re.search(r"\\d", old) and', 'and'),
+    ("current figure not asked", LIB_REL, 'and re.search(r"\\d", new) and', 'and'),
+    ("same figure counts as stale", LIB_REL, ' and old != new):', '):'),
+    ("pending decision of the work lowered", LIB_REL, 'and f.get("about") in ("record", "process")\n', '\n'),
+    ("governed action not asked", LIB_REL, 'and f.get("governed_action_happened") == "no" and', 'and'),
+    ("decision text not asked", LIB_REL, ' and str(f.get("pending_decision_text") or "").strip()):', '):'),
+    ("earlier findings not put in the prompt", EXT_REL, 'if [ -n "$ADV_PREVIOUS" ]; then', 'if false; then'),
+    ("memory switch ignored", LIB_REL, 'if os.environ.get("GOAL_ADVERSARY_MEMORY", "1") == "0":', 'if False:'),
+    ("unresolved row ignored", LIB_REL, 'if st == "unresolved" and i not in linked:', 'if False:'),
+    ("unresolved counted twice", LIB_REL, 'if st == "unresolved" and i not in linked:', 'if st == "unresolved":'),
+    ("minor repeat hides its row", LIB_REL, 'if pid and (sev == "BLOCKING" or written_rule(f)):', 'if pid:'),
+    ("unchecked not said", LIB_REL, '    if unanswered:\n', '    if False:\n'),
+    ("unchecked blocks", LIB_REL, 'if st == "unresolved" and i not in linked:', 'if st != "resolved" and i not in linked:'),
+    ("minor notes remembered", LIB_REL, '        if sev == "BLOCKING":\n            counts', '        kept.append({"id": "r1-9", "title": f.get("title")})\n        if sev == "BLOCKING":\n            counts'),
+    ("id not kept", LIB_REL, '{"id": pid if pid and pid not in linked else ', '{"id": '),
+    ("last row wins", LIB_REL, 'if status.get(i, ("",))[0] != "unresolved":', 'if True:'),
+    ("first row wins", LIB_REL, 'if status.get(i, ("",))[0] != "unresolved":', 'if i not in status:'),
+    ("older ledger breaks the round", LIB_REL, 'r.get("findings") if isinstance(r.get("findings"), list) else []:', 'r["findings"]:'),
+    ("earlier text keeps its lines", LIB_REL, 'return " ".join(str(s or "").split())[:n]', 'return str(s or "")[:n]'),
     ("no convergence notice", LIB_REL, '    if last and n and n >= len(prev[last - 1].get("blocking", [])):', '    if False:'),
     ("cap never stops", LIB_REL, '    if len(done) >= limit:', '    if False:'),
     ("config cap ignored", LIB_REL, '        if isinstance(v, int) and not isinstance(v, bool) and v >= 0:\n            return v',
@@ -397,22 +608,34 @@ MUTATIONS = [
 ]
 
 
-def suite(plugin):
+WORKERS = min(4, os.cpu_count() or 1)
+
+
+def one(plugin, fn):
+    tmp = tempfile.mkdtemp(prefix="schema-")
+    try:
+        return fn(Case(plugin, tmp))
+    except Exception as e:
+        return "error:" + e.__class__.__name__ + ":" + str(e)[:80]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def suite(plugin, first=False):
+    """-> [(name, want, got)], a few cases at a time: each has its own directory and environment.
+    first=True stops at the first case that differs (enough for a mutation)."""
+    if os.name == "nt":  # the structured answer is off on Windows (codex cannot read a Git Bash path)
+        s = "skipped (windows): structured answer off"
+        return [(name, s, s) for name, _, _ in CASES]
     rows = []
-    skip = os.name == "nt"  # the structured answer is off on Windows (codex cannot read a Git Bash path)
-    for name, fn, want in CASES:
-        if skip:
-            rows.append((name, "skipped (windows): structured answer off", "skipped (windows): structured answer off"))
-            continue
-        tmp = tempfile.mkdtemp(prefix="schema-")
-        try:
-            got = fn(Case(plugin, tmp))
-        except Exception as e:
-            got = "error:" + e.__class__.__name__ + ":" + str(e)[:80]
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
-        rows.append((name, want, got))
-    return rows
+    with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
+        todo = {pool.submit(one, plugin, fn): (name, want) for name, fn, want in CASES}
+        for f in concurrent.futures.as_completed(todo):
+            rows.append(todo[f] + (f.result(),))
+            if first and rows[-1][1] != rows[-1][2]:
+                pool.shutdown(wait=True, cancel_futures=True)
+                break
+    return sorted(rows)
 
 
 def main():
@@ -426,12 +649,12 @@ def main():
             s = open(f, encoding="utf-8").read()
             if old not in s:
                 failed.append("%s: mutation target not found (suite drifted from the code)" % desc)
-                print("%-34s TARGET NOT FOUND" % desc)
+                print("%-40s TARGET NOT FOUND" % desc)
                 shutil.rmtree(d, ignore_errors=True)
                 continue
             open(f, "w", encoding="utf-8").write(s.replace(old, new, 1))
-            caught = [n for n, want, got in suite(mp) if want != got]
-            print("%-34s %s" % (desc, ("caught by " + ", ".join(caught)) if caught else "NOT CAUGHT"))
+            caught = [n for n, want, got in suite(mp, first=True) if want != got]
+            print("%-40s %s" % (desc, ("caught by " + ", ".join(caught)) if caught else "NOT CAUGHT"))
             if not caught:
                 failed.append(desc)
             shutil.rmtree(d, ignore_errors=True)

@@ -6,6 +6,31 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.79.0] - 2026-12-31
+
+### Fixed
+
+- **A defect nobody fixed no longer turns the external partner's break into a hold** (`codex exec`). A finding whose
+  root an earlier round had raised was lowered to MINOR unless it brought a new failing scenario, so the same defect
+  reported again could end in a `hold`. A repeated root is now judged like any other finding. Over one month on one
+  machine (176 goal-spec cycles) the old rule lowers 4 findings and turns one round into a hold.
+
+### Added
+
+- **Two rules the prompt already had now reach the severity the hook computes**: a stale figure of the record whose
+  current value still meets its criterion, and a decision of the human not asked yet while its action has not
+  happened. The JSON answer had no field for them, and the hook counted findings the partner itself titled
+  "MINOR: ..." (100 of 1,046 blocking ones in that month, for these and other reasons). Every field of the rule must
+  agree; a finding about the work, or `unsafe`, is never lowered this way.
+- **From the second round of a cycle the partner is told what blocked the earlier ones** and says whether each is
+  resolved. One it calls unresolved blocks; one it did not check is named in a line. `GOAL_ADVERSARY_MEMORY=0` turns
+  it off.
+
+What to expect: slightly fewer rounds, not many. Estimated from 160 findings read one by one, the two rules take the
+cycles that reach a hold from 22 % to 25-26 %; most of what the partner blocks is a true defect. Several wrong fields
+that agree can still lower a finding, and whether being told its earlier findings narrows what the partner looks at is
+not measured.
+
 ## [0.78.0] - 2026-12-31
 
 ### Added
