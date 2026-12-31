@@ -20,6 +20,7 @@ it. 01 is the control that keeps this from being a mere dirty-tree detector.
 """
 import argparse, datetime, json, os, stat, subprocess, sys, tempfile, time
 import tmp_cleanup  # this run's own TMPDIR, removed at exit (p-1a5a4e9828)
+import suite_env  # the codex sandbox hides root's uid (p-ea81b469fa)
 from suite_bash import BASH  # noqa: E402 — Git Bash on Windows, plain "bash" elsewhere
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import expected_check  # noqa: E402 — the --expected check every --compare suite shares
@@ -28,11 +29,11 @@ import expected_check  # noqa: E402 — the --expected check every --compare sui
 os.environ.pop("CLAUDE_CONFIG_DIR", None)
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_HOOK = os.path.join(REPO, "plugins", "goalspec", "hooks", "watch-adversary-writes.sh")
+PLUGIN = suite_env.plugin(os.path.join(REPO, "plugins", "goalspec"))
+DEFAULT_HOOK = os.path.join(PLUGIN, "hooks", "watch-adversary-writes.sh")
 # The SessionEnd half of the run directory (0.62.0). Always the current one: --compare swaps the
 # watcher, and the cleanup cases build their own directories, so they never depend on it.
-CLEANUP_HOOK = os.path.join(REPO, "plugins", "goalspec", "hooks", "cleanup-run-dir.sh")
-PLUGIN = os.path.join(REPO, "plugins", "goalspec")
+CLEANUP_HOOK = os.path.join(PLUGIN, "hooks", "cleanup-run-dir.sh")
 
 GIT = ["git", "-c", "user.email=suite@example.invalid", "-c", "user.name=suite"]
 
@@ -252,6 +253,9 @@ CASES = [
     # with no change the rail stays silent, and a change beside it is still named.
     ("59-unreadable-file-no-change-silent", noop, None, "silent"),
     ("60-unreadable-file-plus-append-recorded", append_dirty, None, "recorded:tracked.txt"),
+    ("65-two-at-once-write-named-to-its-writer", "A", None, "recorded:<A>/tracked.txt silent"),
+    ("67-prompts-not-matched-write-after-a-stop", "A", None, "recorded:<A>/tracked.txt recorded:<A>/tracked.txt"),
+    ("66-two-at-once-other-start-order", "B", None, "recorded:<A>/tracked.txt silent"),
 ]
 
 # SessionEnd cleanup (cleanup-run-dir.sh): name, setup, expected.
@@ -539,7 +543,7 @@ def run_case(hook, workdir, name, mutate, agent_type, skip_start, tmp=None, sess
     env["LOCALAPPDATA"] = env["XDG_STATE_HOME"]  # what run_dir reads on Windows
     env["HOME"] = os.path.join(tmp, "home")  # the fallback state directory, never the real one
     env["USERPROFILE"] = env["HOME"]  # what python reads as ~ on Windows
-    env["CLAUDE_PLUGIN_ROOT"] = os.path.join(REPO, "plugins", "goalspec")  # where a copied hook finds hooks/lib
+    env["CLAUDE_PLUGIN_ROOT"] = PLUGIN  # where a copied hook finds hooks/lib
     # Transcripts are read (0.65.0): never the real ones, whatever this machine has set.
     env["CLAUDE_CONFIG_DIR"] = os.path.join(tmp, "home", ".claude")
     kw = {"agent_type": agent_type} if agent_type else {}
@@ -747,6 +751,54 @@ def worktree_case(hook, workdir, name, where):
     return tag
 
 
+def pair_case(hook, workdir, name, first, wrap=""):
+    """0.77.3: two adversaries spawned in one message, each on a worktree of its own; `first` starts first. The one of
+    A writes in A. -> what each stop records, A's then B's. `wrap`: no prompt can be matched, and A writes again after
+    its first stop: each stop reports what changed since that agent's own last one."""
+    root = make_repo(workdir, name)
+    tmp = tempfile.mkdtemp(prefix="tmp-" + name + "-", dir=workdir)
+    env = dict(os.environ, TMPDIR=tmp, XDG_STATE_HOME=os.path.join(tmp, "state"), LOCALAPPDATA=os.path.join(tmp, "state"),
+               HOME=os.path.join(tmp, "home"), USERPROFILE=os.path.join(tmp, "home"), CLAUDE_PLUGIN_ROOT=PLUGIN)
+    trees, asked = {}, {}
+    for who in "AB":
+        trees[who] = tempfile.mkdtemp(prefix="wt-%s-%s-" % (name, who), dir=workdir)
+        subprocess.run(GIT + ["-C", root, "worktree", "add", "-q", "-b", "review-" + who, trees[who]], check=True,
+                       capture_output=True)
+        asked[who] = "The work: %s/tracked.txt" % trees[who]
+
+    def run(mode, data):
+        return subprocess.run([BASH, hook, mode], input=data, capture_output=True, text=True, env=env, cwd=root, timeout=30)
+
+    for who in "AB":
+        run("spawn", spawn_payload(root, asked[who]))
+    for who in (first, "B" if first == "A" else "A"):
+        run("start", payload("SubagentStart", root, agent_id="agent-" + who))
+    with open(os.path.join(trees["A"], "tracked.txt"), "a") as f:
+        f.write("while reviewing I noticed a typo and fixed it\n")
+    out = []
+    for who in "AB":
+        tp = os.path.join(tmp, "agent-%s.jsonl" % who)
+        with open(tp, "w", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "user", "message": {"role": "user", "content": wrap + asked[who]}}) + "\n")
+        if wrap and who == "A":
+            run("stop", json.dumps(dict(json.loads(payload("SubagentStop", root, agent_id="agent-A")), agent_transcript_path=tp)))
+            first_one = os.path.join(run_dir_of(tmp, "sess-abc"), "findings")
+            if os.path.exists(first_one):
+                os.remove(first_one)
+            with open(os.path.join(trees["A"], "tracked.txt"), "a") as f:
+                f.write("and another\n")
+        data = dict(json.loads(payload("SubagentStop", root, agent_id="agent-" + who)), agent_transcript_path=tp)
+        tag = classify(run("stop", json.dumps(data)), tmp)
+        findings = os.path.join(run_dir_of(tmp, "sess-abc"), "findings")
+        if os.path.exists(findings):
+            os.remove(findings)
+        for w, t in trees.items():
+            for p in sorted({t, os.path.realpath(t), t.replace("\\", "/"), os.path.realpath(t).replace("\\", "/")}, key=len, reverse=True):
+                tag = tag.replace(p, "<%s>" % w)
+        out.append(tag)
+    return " ".join(out)
+
+
 def record_write(tmp, sid, path, kind, original, output, error=False, when=None):
     """One successful (or failed) Write/Edit of `path` in session `sid`'s transcript, shaped like
     the harness's: a user line with the tool_result and its toolUseResult."""
@@ -857,6 +909,9 @@ def suite(hook, workdir, plugin=PLUGIN):
             continue
         if "46" <= name[:2] <= "49":
             rows.append((name, worktree_case(hook, workdir, name, mutate), expect))
+            continue
+        if name[:2] in ("65", "66", "67"):
+            rows.append((name, pair_case(hook, workdir, name, mutate, "<teammate>" if name[:2] == "67" else ""), expect))
             continue
         if "50" <= name[:2] <= "58":
             rows.append((name, other_case(hook, workdir, name, mutate), expect))

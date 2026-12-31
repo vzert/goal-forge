@@ -36,6 +36,10 @@ trees, on a line of its own: {"agent": ..., "foreign": {root: {"held": hash, ...
 place, where the answer would be "measured X, not this repository", and judged on its content alone. So it can
 only turn that refusal into a review: a repository cited in passing is not what the hold is of.
 
+SEVERAL ADVERSARIES AT ONCE (0.77.3): a round's snapshot may hold the trees of other prompts waiting to start
+too, each group under its prompt's hash. Only the group of the prompt in the agent's own transcript is its
+review (_groups and _roots_of below).
+
 Declared limits: a round with no `start` record (the plugin installed mid-round) is judged on its
 stop hash alone; content git cannot add (a file this user cannot read) gives no hash, and then the
 gate lets the partner run rather than block for good; a nested repository or submodule is one entry
@@ -155,15 +159,67 @@ def content_hash(root, store=None):
         shutil.rmtree(tmpd, ignore_errors=True)
 
 
-def _roots_of(snap, agent_id, cwd):
-    """The trees the adversary-writes rail measured for this agent (root lines of its snapshot,
-    hooks/watch-adversary-writes.sh), else the repository of the session's cwd."""
-    roots = []
+def _snapshot(snap, agent_id):
     akey = _akey(agent_id)
     fp = os.path.join(snap, akey + ".fp") if akey else ""
-    if fp and os.path.isfile(fp):
-        with open(fp, encoding="utf-8", errors="replace") as fh:
-            roots = [l[5:].rstrip("\n") for l in fh if l.startswith("root ")]
+    if not (fp and os.path.isfile(fp)):
+        return []
+    with open(fp, encoding="utf-8", errors="replace") as fh:
+        return fh.read().split("\n")
+
+
+def _groups(lines):
+    """-> {prompt hash: (its own trees, the other repositories it named)}, from the `also` lines of a snapshot."""
+    groups, cur = {}, ([], [])
+    for l in lines:
+        if l.startswith("also for "):
+            cur = groups.setdefault(l[9:], ([], []))
+        elif l.startswith("also own "):
+            cur[0].append(l[9:])
+        elif l.startswith("also ") and l != "also done":  # `done`: start measured them all
+            cur[1].append(l[5:])
+    return groups
+
+
+def own_snapshot(path, transcript):
+    """The snapshot less the trees only other prompts named, or as it is when it has one group or none is this
+    agent's. The record its spawn left, if still there, goes: it was kept for the starts of the others."""
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        lines = fh.read().split("\n")
+    groups, mark = _groups(lines), prompt_mark(transcript)
+    if mark not in groups:
+        return "\n".join(l for l in lines if l != "also done")
+    # One, and not one written since this round began: the same prompt may have been sent again.
+    for left in sorted(glob.glob(os.path.join(glob.escape(os.path.dirname(path)), "target-trees.%s.*" % mark))):
+        if os.path.getmtime(left) <= os.path.getmtime(path):
+            os.remove(left)
+            break
+    if len(groups) < 2:
+        return "\n".join(lines)
+    own, also = groups[mark]
+    out, keep = [], True
+    for l in lines:
+        if l.startswith("root "):
+            keep = l[5:] in own
+        if keep and l and not l.startswith("also "):
+            out.append(l)
+    return "\n".join(["also for " + mark] + ["also own " + r for r in own] + ["also " + r for r in also] + out)
+
+
+def _roots_of(snap, agent_id, cwd, transcript=None):
+    """The trees the adversary-writes rail measured for this agent (root lines of its snapshot,
+    hooks/watch-adversary-writes.sh), else the repository of the session's cwd. Of several prompts' trees,
+    those of its own, also when a start cut by its timeout did not reach them; when none is its own, they count
+    only if every prompt named the same, and else the answer is none."""
+    lines = _snapshot(snap, agent_id)
+    roots = [l[5:] for l in lines if l.startswith("root ")]
+    groups = _groups(lines)
+    if len(groups) > 1:
+        mark = prompt_mark(transcript)
+        if mark in groups:
+            roots = list(dict.fromkeys(groups[mark][0]))
+        elif len({tuple(sorted(set(own))) for own, _ in groups.values()}) > 1:
+            return []
     if not roots:
         r = repo_root(cwd)
         roots = [r] if r else []
@@ -190,16 +246,7 @@ def _foreign_of(snap, agent_id, transcript):
     """The other repositories the prompt named (the `also` lines of the same snapshot) that still exist: one
     removed before a resumed round was not reviewed in it, and a hold with no content would let anything
     made later at that path through. None when the prompt that named them is not this agent's."""
-    akey = _akey(agent_id)
-    fp = os.path.join(snap, akey + ".fp") if akey else ""
-    if not (fp and os.path.isfile(fp)):
-        return []
-    with open(fp, encoding="utf-8", errors="replace") as fh:
-        named = [l[5:].rstrip("\n") for l in fh if l.startswith("also ")]
-    mark = prompt_mark(transcript)
-    if not mark or "for " + mark not in named:
-        return []
-    named = [r for r in named if not r.startswith("for ")]
+    named = _groups(_snapshot(snap, agent_id)).get(prompt_mark(transcript), ([], []))[1]
     tops = {r: repo_root(r) for r in named}
     return [r for r in named if tops[r] and os.path.realpath(tops[r]) == os.path.realpath(r)]
 
@@ -216,7 +263,7 @@ def start(snap, agent_key, roots):
     # The time first: own_changes() reads the session's writes at or after it, and a write made
     # while the hashes are computed must not fall before it.
     ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    also = [r[5:] for r in roots if r.startswith("also ") and not r.startswith("also for ")]
+    also = [r[5:] for r in roots if r.startswith("also ") and not r.startswith(("also for ", "also own "))]
     rec = {"ts": ts, "trees": {r: content_hash(r, _store(snap)) for r in roots if r and not r.startswith("also ")}}
     path = os.path.join(snap, agent_key + ".gate-start")
     with open(path, "w", encoding="utf-8") as fh:
@@ -253,7 +300,7 @@ def record(session_id, agent_id, verdict, cwd, transcript=None):
             fh.write(json.dumps({"agent": str(agent_id or ""), "foreign": trees}) + "\n")
     if also:  # the same, for them: a record cut before their hashes leaves a hold of unknown content
         foreign({r: {"cut": True} for r in also})
-    roots = _roots_of(snap, agent_id, cwd)
+    roots = _roots_of(snap, agent_id, cwd, transcript)
     store = _store(snap)
     trees = {r: content_hash(r, store) for r in roots}
     began = {}
@@ -429,7 +476,11 @@ def _common_dir(path):
 
 
 def _not_here(ts, here, trees):
-    named = ", ".join(sorted(trees)) or "no tree"
+    if not trees:
+        return ("the subagent's last hold (%s) is of no tree this gate knows: several adversaries were spawned together "
+                "for different trees and its transcript does not show which prompt it was given, or it ran outside a git "
+                "repository. Run one subagent, on its own, with an absolute path in %s in its prompt." % (ts, here))
+    named = ", ".join(sorted(trees))
     inside = [t for t in sorted(trees)
               if os.path.realpath(here).startswith(os.path.realpath(t).rstrip(os.sep) + os.sep)]
     if inside:
@@ -738,6 +789,11 @@ if __name__ == "__main__":
             start(sys.argv[2], sys.argv[3], [l.strip() for l in sys.stdin if l.strip()])
         except Exception:
             pass
+        sys.exit(0)
+    # own <snapshot> <agent transcript>   (watch-adversary-writes.sh stop)
+    if len(sys.argv) >= 4 and sys.argv[1] == "own":
+        # Bytes: on Windows print() ends each line with CR LF, and the hook read the CR as part of each path.
+        sys.stdout.buffer.write((own_snapshot(sys.argv[2], sys.argv[3]) + "\n").encode("utf-8", "replace"))
         sys.exit(0)
     # version   (for the other refusals of external-adversary.sh)
     if len(sys.argv) >= 2 and sys.argv[1] == "version":

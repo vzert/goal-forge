@@ -95,7 +95,20 @@ def selftest():
          "verdict-nudge-branches.py checks its --expected",
          lambda d: _sub(os.path.join(d, "test/verdict-nudge-branches.py"),
                         "expected_check.report(", "expected_check.unmet(")),
+        ("a `/` that really belongs to nobody counts as the sandbox", "suite_env knows the sandbox",
+         lambda d: _sub(os.path.join(d, "test/suite_env.py"),
+                        "not any(first <= overflow_uid < first + count for first, _, count in rows)", "True")),
     ]
+
+    if os.name == "nt" or os.lstat("/").st_uid == 0:  # the check it probes runs only there
+        MUTATIONS.append(
+            ("the suites get an altered copy on an ordinary host", "suite_env gives the plugin itself",
+             lambda d: _sub(os.path.join(d, "test/suite_env.py"),
+                            "OVERFLOW = _overflow_here()", "OVERFLOW = 65534")))
+        skipped = ""
+    else:
+        print("the suites get an altered copy on an ordinary host: skipped, / is not root's here")
+        skipped = ", 1 skipped"
 
     # The control runs FIRST, and every mutation is judged against what it failed. Requiring only
     # "the expected check is among the failures" is not enough: an external partner showed that a
@@ -162,7 +175,7 @@ def selftest():
     if bad:
         print("selftest: %d mutation(s) not caught — those checks do not work" % bad)
         return 1
-    print("selftest: every mutation caught, control clean")
+    print("selftest: every mutation caught, control clean" + skipped)
     return 0
 
 
@@ -192,6 +205,7 @@ if "--selftest" in sys.argv:
 
 
 failures = []
+skipped = 0
 
 
 def check(name, ok, detail=""):
@@ -443,11 +457,35 @@ for s_name in suites:
               "expected_check.report(" in body,
               "a declared change that does not happen would print parity OK")
 
+# --- test/suite_env.py: in a sandbox that hides root's uid the suites run on a copy of the plugin with one
+# check relaxed. Anywhere else they must get the plugin itself.
+try:
+    import suite_env
+    FULL = "         0          0 4294967295\n"
+    got = [suite_env.root_unmapped(*a) for a in (
+        (65534, 65534, "      1001          0          1\n"),    # codex sandbox: only the caller is mapped
+        (65534, 65534, "0 1001 1\n"),                          # the same, the caller seen as root
+        (0, 65534, FULL),                                      # an ordinary host
+        (65534, 65534, FULL),                                  # `/` really belongs to nobody
+        (0, 65534, "0 1001 1\n1 100000 65536\n"),              # a rootless container
+        (1001, 65534, "1001 0 1\n"),                           # `/` is the caller's own
+        (65534, 65534, ""))]                                   # no map to read
+    check("suite_env knows the sandbox by who owns /",
+          got == [True, True, False, False, False, False, False], repr(got))
+    if os.name == "nt" or os.lstat("/").st_uid == 0:
+        check("suite_env gives the plugin itself where / is root's",
+              suite_env.plugin(PLUGIN) == PLUGIN, "the suites would test an altered copy")
+    else:
+        print("suite_env gives the plugin itself where / is root's: skipped, / is not root's here")
+        skipped += 1
+except Exception as e:
+    check("suite_env can be used", False, str(e))
+
 print()
 if failures:
     print("%d check(s) failed:" % len(failures))
     for f in failures:
         print("  - " + f)
     sys.exit(1)
-print("all manifest checks passed")
+print("all manifest checks passed" + (", %d skipped" % skipped if skipped else ""))
 sys.exit(0)

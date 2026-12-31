@@ -27,6 +27,25 @@ There `BASH` is the first `bash.exe` on `PATH` outside the Windows directory (Gi
 `GOALSPEC_TEST_BASH`. A suite whose `--selftest` runs a copy of itself outside `test/` copies
 `suite_bash.py` with it, as it copies `tmp_cleanup.py`.
 
+## Inside the codex sandbox: `suite_env.py`
+
+The external partner runs these suites inside the codex sandbox. On Linux that is a user namespace that
+maps only your uid, so `/`, `/tmp` and `/home` show as owned by 65534, as another account's would.
+`hooks/lib/run_dir.py` then refuses to keep state there and the hooks stay silent, which is right: from
+inside, root and a stranger look the same. Nine of these files came back red for that alone
+(p-ea81b469fa, 2026-12-31). There, and only there, they take the plugin from `suite_env.plugin()`: a
+throwaway copy whose `run_dir.py` also takes that uid for root. The run says so in its first line, every
+case still runs, and a real defect still comes back red. That the plugin itself refuses to keep state in
+such a place is tested by none of them. A new suite that needs `run_dir.py` does the same.
+
+The cases 40 of `partner-scope` were red there for another reason, codex cannot start its sandbox inside
+another one, and are skipped by name: the run outside decides them. The mutations that only they notice are
+skipped with them.
+
+Look at one without a model: `codex sandbox -P :workspace -C "$PWD" -- python3 -B test/<suite>.py`.
+`manifest-checks.py` checks that on a host where `/` is root's the suites get the plugin itself, not a
+copy; elsewhere it prints that check, and its mutation, as skipped. On macOS and Windows they always do.
+
 ## Temp dirs: `tmp_cleanup.py` and `temp-leak-check.py`
 
 Every suite starts with `import tmp_cleanup`. On import it makes one dir for the whole run, points
@@ -704,6 +723,10 @@ that round is not (47); a prompt that names no path of the repository measures t
 repository as before (48); and a record is used by one round only, so the next adversary with no
 record measures the cwd again (49). Against 0.63.1, 46 and 47 change (`--expected 46,47`).
 
+Cases 65 and 66 (0.77.3): two adversaries spawned in one message, each on a worktree of its own, in both start orders.
+The write of one is recorded at its stop, and the other's stop stays silent. In 67 no prompt can be matched, and a
+write after a first stop is still reported, by both. All three fail against 0.77.2.
+
 **Another session writing in the measured tree (0.65.0, p-2bf372e6e3)**, cases **50-58**. Between
 start and stop another session writes `tracked.txt` and its transcript (planted in the case's
 `~/.claude/projects/-other-project/`, `CLAUDE_CONFIG_DIR` pointed there) records the Write or Edit,
@@ -1135,7 +1158,7 @@ catches it: one after another, 47 mutations by 60 cases passed the 30-minute cap
 `temp-leak-check.py` on macOS CI (run 40008934280); now about 4 minutes on a Mac. Checked with a
 no-op mutation, which still comes out NOT CAUGHT.
 
-Since 0.77.2, 88 cases and 64 mutations: the prompt names a clone (61-75, 78, 79), each round through the real rail
+Since 0.77.2, cases 61-88: the prompt names a clone (61-75, 78, 79), each round through the real rail
 (`spawn`, `start`, `stop`, `record`). 61, 62, 67, 71, 73, 83, 84, 87 and 88 fail with 0.77.1's three files; the rest are controls: the
 hold covers that clone's content only (64, 65), a break or a later round that does not name it gives no hold (68,
 69, 72), a repository only cited does not touch the session's review (63, 66), and a repository that holds Claude
@@ -1146,8 +1169,14 @@ session's own trees are measured anew on a resume, as before: in the directory i
 worktree of the first round is gone (77). A project named beside the nested repository that was held does not
 take its place (80-82), and a nested repository the prompt names is held (83). 84 asks the gate about 1,500
 random histories with and without the clones on record, and only the refusal "not this repository" may change. In 85 and 86 two
-adversaries are spawned in one message, one per clone: a hold never counts for the clone of the other. In 87 and 88 the two spawn hooks run
+adversaries are spawned in one message, one per clone: a hold counts for its own clone and never for the other's. In 87 and 88 the two spawn hooks run
 at the same moment (a `grep` on PATH holds both with their file open), and neither record gets lines of the other.
+
+Since 0.77.3, 104 cases and 73 mutations: several adversaries at once on worktrees of one repository, in both start
+orders (89, 90, and 97, 98 with the verdict recorded before the rail's own stop, 99 for clones), one resumed while another waits (91), a spawn that was denied and never starts (92, and 95 once its
+record is an hour old), one of the two naming no tree (93), prompts the gate cannot match (94), the same prompt sent twice (96), a start cut by its timeout at
+either tree (100-103), and a break that finishes after the hold, which blocks both (104). Against 0.77.2's
+two files 85, 86, 89, 90, 91, 94 and 96-103 fail; 92, 93, 95 and 104 are controls.
 
 
 ## `partner-scope-branches.py` — what the external partner can read (0.74.0, 0.75.0)
