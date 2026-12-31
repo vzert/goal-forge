@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# watch-shared-checkout.sh — PostToolUse hook (matcher: Write|Edit), new in 0.73.0 (p-f60dbca615).
+# watch-shared-checkout.sh — PostToolUse hook (matcher: Write|Edit), new in 0.78.0 (p-f60dbca615).
 #
 # Why: two sessions in one git checkout switch each other's branch. One committed believing it was on main
 # while the checkout was on the other's branch (2026-10-19), and it happened again on 2026-12-21. Neither

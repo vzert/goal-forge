@@ -48,7 +48,8 @@
 # rail for the rest of the session, and the deny text offered it as the retry recipe; a field
 # session got one merge denied, wrote a waiver in the same minute, and ran three more merges over
 # four hours with no adversary. The deny text now names the adversary as the way through and the
-# waiver as a user-authorized exception for this one command.
+# waiver as a user-authorized exception for this one command. Since 0.77.0, over a break, it also
+# needs a word of the human after that break (terminal_actions.break_unanswered).
 #
 # Fail-open, same contract as every other hook in this plugin: a missing/unparseable hook_input, a
 # missing python interpreter, an import error on the shared module, or ANY internal exception
@@ -90,13 +91,23 @@ except Exception:
     sys.exit(0)  # fail-open: shared module unavailable -> allow, never block on our own defect
 
 
+def decided():
+    # The one that takes the lock prints; the clock then stays quiet, or has already answered.
+    lock = globals().get("_said")
+    if lock is not None and not lock.acquire(False):
+        import time
+        time.sleep(5)  # the clock is printing its deny and ends the process
+
+
 def allow(msg=None):
+    decided()
     if msg:
         print(json.dumps({"systemMessage": msg}))
     sys.exit(0)
 
 
 def deny(reason):
+    decided()
     print(json.dumps({
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
@@ -121,6 +132,33 @@ if not isinstance(command, str) or not command.strip():
 
 cwd = data.get("cwd") or os.getcwd()
 
+# OUT OF TIME IS NOT A YES (0.77.1). A hook the harness cuts lets the command through, and this one was
+# cut 5 times in two days on a 90 MB transcript with the machine busy. So it stops the command itself a
+# few seconds before that, and says why. The transcript read so far is kept (lib/slim.py): the retry has
+# less to do. It starts before the first read of the transcript, which for a delete is the next line.
+# hooks.json gives this hook 30 s; both numbers go together.
+import threading
+_said = threading.Lock()
+
+
+def _out_of_time():
+    if not _said.acquire(False):
+        return  # the decision is already being printed
+    sys.stdout.write(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "deny",
+        "permissionDecisionReason": ta.OUT_OF_TIME.format(seconds=int(LIMIT))}}) + "\n")
+    sys.stdout.flush()
+    os._exit(0)
+
+
+try:
+    LIMIT = float(os.environ.get("GOAL_PRECHECK_SECONDS") or 24)
+except ValueError:
+    LIMIT = 24.0
+_clock = threading.Timer(LIMIT, _out_of_time)
+_clock.daemon = True
+_clock.start()
+
 # 0.55.0: the own-mktemp-dir exemption needs the names this session saw printed by Bash.
 seen = ta.seen_temp_names(data.get("transcript_path")) if ta.DESTRUCTIVE_RE.search(command) else None
 is_term, kind, diffable = ta.is_terminal(command, cwd, seen)
@@ -138,9 +176,13 @@ sig = ta.transcript_signals(transcript_path)
 if not sig["goal_spec"] and not sig.get("goalspec_entered"):
     allow()  # precondition: only enforce inside a goalspec-tracked session (spec written, or the method entered)
 
-if ta.waiver_covers_command(sig.get("items") or [], command, data.get("tool_use_id")):
-    allow("goalspec terminal-push precheck: proceeding on a [GOAL-CLOSE-WAIVED ...] written "
-          "in this turn after the last terminal command. It covers this one command only; the next "
+# 0.77.0: over a break, a waiver needs the word of the human after it (terminal_actions.break_unanswered).
+tw = ta.text_waiver_line(sig.get("items") or [], command, data.get("tool_use_id"))
+if tw:
+    if ta.break_unanswered(sig.get("items") or []):
+        deny(ta.WAIVER_UNANSWERED.format(path=ta.checkpoint_name_for(data.get("session_id"))))
+    allow("goalspec terminal-push precheck: proceeding on a waiver written "
+          "in this turn after the last terminal command: " + tw + " It covers this one command only; the next "
           "terminal command needs an adversary hold or a new waiver.")
 
 # 0.57.0 (p-83e65d6b6f): the same waiver, written with a Write/Edit into this session checkpoint
@@ -148,6 +190,8 @@ if ta.waiver_covers_command(sig.get("items") or [], command, data.get("tool_use_
 sid = data.get("session_id")
 fw = ta.file_waiver_line(sig.get("items") or [], command, data.get("tool_use_id"), sid, cwd)
 if fw:
+    if ta.break_unanswered(sig.get("items") or []):
+        deny(ta.WAIVER_UNANSWERED.format(path=ta.checkpoint_name_for(sid)))
     allow(ta.FILE_WAIVER_ALLOW.format(line=fw, path=ta.checkpoint_name_for(sid)))
 
 verdict = sig["verdict"]

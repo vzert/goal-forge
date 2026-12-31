@@ -6,7 +6,7 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
-## [0.73.0] - 2026-12-22
+## [0.78.0] - 2026-12-31
 
 ### Added
 
@@ -22,6 +22,153 @@ version bump are never delivered to already-installed users.
   - How often it would have come the first time a session wrote its spec to its checkpoint, rebuilt from one
     machine's transcripts: in 85 of 174 sessions (a later write can still bring it). In 80 of those 85 at least
     one of the other sessions wrote again afterwards; in the other 5 none did. That says the folder was shared, not that the two got in each other's way.
+
+## [0.77.2] - 2026-12-27
+
+### Fixed
+
+- **The external partner can review a clone, or another repository** (p-da69e62af2). When the work was in a
+  repository other than the session's, the goal-adversary's hold was recorded for the session's repository, and
+  `external-adversary.sh` answered `NOT RUN` from the clone even when the prompt named only its path. Now
+  the trees of up to 3 other repositories named by absolute path in the subagent's prompt are recorded too. Run
+  the hook from the clone.
+  - They are kept apart and can change one answer only, the refusal that says the hold is of another repository.
+    So a repository the prompt only cites neither blocks a review nor moves it.
+  - An adversary resumed with a message keeps the other repositories its prompt named, unless another adversary
+    is spawned and has not started yet: the resumed one then takes that record, and the hook answers `NOT RUN`
+    from its clone.
+  - When several adversaries are spawned in one message, each with a clone, the hook may still answer `NOT RUN`
+    from a clone that was held: spawn them one at a time. A hold never counts for a clone its prompt did not name.
+  - Not covered: a session started outside any git repository, a path with spaces, a repository named only in a
+    message to a running adversary, and a report of what the reviewer writes in the other repository. As before,
+    a resumed adversary is measured on the repository of the session's directory, not on the worktree its prompt named.
+
+## [0.77.1] - 2026-12-27
+
+### Fixed
+
+- **Hooks timed out in very long sessions.** Most hooks read the whole transcript, and compacting does not shrink
+  that file. On one machine, with sessions near 90 MB and a busy processor, the time limit cut goalspec hooks 124 times in
+  two days. Now they read a reduced copy, kept up to date by reading only what was added (`hooks/lib/slim.py`). On a
+  real 124 MB transcript the slowest hook went from 5.6 to 1.1 s and the others, 1.7 to 3.8 s before, to 0.4-0.8 s (it
+  varies with the load); the first
+  call builds the copy, about 3 s once. The copy is used only when it still matches the transcript; in any doubt the
+  hook reads the transcript. It is private, lives in the session's run directory and goes with it. Transcripts under
+  2 MB, and Windows, work as before.
+- **A push precheck that runs out of time no longer lets the command through.** A hook the harness cuts allows the
+  command, and that happened 5 times in those two days, each time with an `rm -rf`. It now has 30 s, and at 24 s it stops the command itself, says it could not finish
+  and asks to run it again; the clock starts before the first read. This can also happen in a session that does not use goalspec, when the machine is that busy.
+- The copy saved before a compaction listed some answers of the user twice.
+
+## [0.77.0] - 2026-12-26
+
+### Added
+
+- **An accepted break has a shape.** Before `[GOAL-CLOSE-WAIVED ...]` the agent lists each blocking finding left as
+  false, fixed, fixed and not reviewed again, accepted or not checked, with its evidence and, for an accepted one, who
+  it affects and when to look again (`steps/close.md`). The verdict stays a break. A finding nobody checked allows no
+  waiver, and a severity is never lowered to accept it.
+- **Over a break, a waiver needs the human's word.** In an interactive session the terminal-push precheck denies a
+  command that rides on a waiver when the human has said nothing since the break arrived: no message, no answered
+  question, no approved plan. A message from another agent, a compaction summary or a slash command with no words
+  does not count. It checks that they spoke, never what they said, and text that another program types into the
+  terminal looks like theirs. Over 56 real waivers on one machine
+  (35 days), 8 let a command through over a break, and this would have denied none of them.
+
+### Changed
+
+- The precheck shows the waiver it honored when it was written as text, as it did for one written in the checkpoint.
+
+## [0.76.0] - 2026-12-26
+
+### Added
+
+- **An open run survives a compaction even with no checkpoint.** A `PreCompact` hook (`save-before-compact.sh`)
+  copies from the transcript, word for word (a very long text is cut, and says so), the goal-spec, the user's last messages, their answers, the
+  questions with no answer and the background tasks with no final report yet, into the session's run directory. It
+  tells the summary to keep where that file is, and the `SessionStart` hook sends the agent to it afterwards.
+  Silent when no goalspec run is open. Claude Code runs that hook for `/compact` and for automatic compaction; it never blocks
+  one: Claude Code skips a blocked compaction without telling the agent, and near the context limit the request
+  fails. Seen once with a real `/compact` (headless, a small model, told to follow what the hooks say): the agent
+  read the copy and kept the goal-spec, a decision of the user and the round it still owed. Not observed yet: an
+  agent that does so unprompted, or after an automatic compaction.
+
+## [0.75.0] - 2026-12-26
+
+### Changed
+
+- **The external partner sees the work's evidence again; only credentials are closed.** 0.74.0 limited codex to the
+  review copy by default, and that blinds it. Measured over about 450 codex reviews on one machine
+  (2026-11-21..12-25): 97% read a Claude transcript, 55% files in `/tmp` and 27% another project; of 1,126 blocking
+  findings, 187 cite the transcript, 98 a file in `/tmp` and 79 another project.
+  The new default, `adversary.scope` `"guarded"`, reads everything your user can except credential files (`~/.ssh`,
+  `.env`, the login files of the common command-line tools); the commands it runs do not get the environment
+  variables that carry credentials.
+- **The default never refuses a round over what it reads.** What looks like a credential in the change is a notice,
+  and public IPs and emails are not looked for. When the limit cannot be applied, the partner runs and the hook
+  says so. The user's codex config is loaded again.
+- `"repo"` (the default of 0.74.0) and `"files"` stay for a repository whose content must not reach the partner's
+  company. There the scan still stops the round.
+
+If you set `adversary.scope` in 0.74.0, nothing changes for you.
+
+## [0.74.1] - 2026-12-26
+
+### Fixed
+
+- **The push precheck did not know where a push ends.**
+  - `git push origin 2>&1` or `git push origin 2>/dev/null` run on `main` passed with no review: the `2` was
+    read as the branch. So did `git push origin 2>&1 main` from any branch: nothing after a redirection was read.
+  - A push of a feature branch was denied when another command on the line or below it had its own `-f`
+    (`gh api -f title=x`, `rm -f`), or named `main` (p-903411c5cc). The flag of another command no longer
+    counts when it is clear where every push ends.
+  - When it is not clear (its arguments hold a parenthesis, a backtick, a backslash or a word whose quotes do not
+    close in it, or the parser cannot rebuild one of the pushes), a force flag anywhere in the command still
+    counts.
+  - `git push -o ci.skip origin` run on `main` passed: the value of `-o` was read as the remote, and the remote
+    as the branch.
+  - A push the parser cannot rebuild, written beside one it can, is now judged by the current branch, so from
+    `main` it is denied.
+  - Over 886 distinct real commands of one machine whose only terminal action is a push: judged as if run on a
+    feature branch, 36 stop being denied and none begins to be; as if run on `main`, 40 and 6, and 5 of those 6
+    only quote a push as text.
+  - Not covered: from `main`, a remote computed with `$(...)` or backticks.
+
+## [0.74.0] - 2026-12-25
+
+### Security
+
+- **The external partner could read everything your user can.** Codex's `workspace-write` limits writes and
+  network, not reads, and the prompt sent it to the session transcript. Measured on one machine over 453 codex
+  reviews (2026-11-21..12-25): 441 ran a command naming a Claude transcript and 126 one naming another project. If you used this backend, look in
+  `~/.codex/sessions` for what your own rounds read.
+  Now a `codex exec` command with no sandbox mode of its own reads only the review copy, this repository's
+  `.git` and the installed programs, through a codex permission profile that the hook checks before each round.
+  The environment is cleaned and `~/.codex/config.toml` is not loaded, except its model.
+
+### Added
+
+- `adversary.scope`: `"repo"` (default), `"files"` (only the files the payload lists, for a repository with
+  client data) or `"open"` (as before).
+- A scan before anything is sent: credentials in the whole copy; public IPs and emails in the payload and the
+  change, or in every file with `"files"`. `adversary.scan_allow` lists the exact values the human accepts.
+- A record of the commands each codex round ran, in `~/.local/state/goalspec/external-log/`.
+- A round stopped from outside says `NOT FINISHED` instead of ending in silence.
+
+### Changed
+
+- Codex no longer checks the transcript for decisions never asked: it reports that check as
+  `UNVERIFIABLE-BY-THIS-BACKEND`. The goal-adversary subagent still does it on every run.
+- **Rounds that ran before can now be refused** (`NOT RUN`, exit 3): a scan hit, a config file that does not
+  parse, a repository with no commit, a directory outside git, a codex too old for the profile, or a host where its sandbox cannot start.
+- A repository, worktree or changed submodule nested in the reviewed one is left out of the copy, with a notice.
+- Not limited, and the hook says so: other CLIs, a codex command with its own sandbox mode or profile, a codex
+  config that sets `model_provider` or a base URL, and Windows. With `adversary.scope` set to `"repo"` or `"files"` those do not run.
+
+### Fixed
+
+- An uncommitted symbolic link was copied into the review copy as the content of the file it points to, even
+  one outside the repository. It is now copied as a link.
 
 ## [0.72.1] - 2026-12-23
 

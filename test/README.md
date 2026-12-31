@@ -1,6 +1,6 @@
 # test/
 
-**Twenty-three** mechanical suites (one per `*-branches.py` in this directory — keep this count in step when
+**Twenty-six** mechanical suites (one per `*-branches.py` in this directory — keep this count in step when
 you add one), plus `claim-surface-carriers.py` (a rule-carrier check, not a branch suite),
 `manifest-checks.py` (manifest and wiring checks), and one check by hand.
 
@@ -1135,6 +1135,30 @@ catches it: one after another, 47 mutations by 60 cases passed the 30-minute cap
 `temp-leak-check.py` on macOS CI (run 40008934280); now about 4 minutes on a Mac. Checked with a
 no-op mutation, which still comes out NOT CAUGHT.
 
+Since 0.77.2, 88 cases and 64 mutations: the prompt names a clone (61-75, 78, 79), each round through the real rail
+(`spawn`, `start`, `stop`, `record`). 61, 62, 67, 71, 73, 83, 84, 87 and 88 fail with 0.77.1's three files; the rest are controls: the
+hold covers that clone's content only (64, 65), a break or a later round that does not name it gives no hold (68,
+69, 72), a repository only cited does not touch the session's review (63, 66), and a repository that holds Claude
+Code's config directory, or sits in it, is not recorded (70). An agent resumed with a message keeps the clone it was
+given (73, 74), and a hold of an earlier round is never reused for a later one (75), nor
+made for a clone that is gone or no repository (78, 79). The
+session's own trees are measured anew on a resume, as before: in the directory it is in now (76), also when the
+worktree of the first round is gone (77). A project named beside the nested repository that was held does not
+take its place (80-82), and a nested repository the prompt names is held (83). 84 asks the gate about 1,500
+random histories with and without the clones on record, and only the refusal "not this repository" may change. In 85 and 86 two
+adversaries are spawned in one message, one per clone: a hold never counts for the clone of the other. In 87 and 88 the two spawn hooks run
+at the same moment (a `grep` on PATH holds both with their file open), and neither record gets lines of the other.
+
+
+## `partner-scope-branches.py` — what the external partner can read (0.74.0, 0.75.0)
+
+`python3 test/partner-scope-branches.py` (and `--selftest`). Covers `hooks/lib/partner_scope.py` and its calls
+in `external-adversary.sh`. A fake `codex` logs the arguments, environment, files and prompt it was given, and
+answers the hook's live check as "holds", "ignored" (an older codex) or "broken". Those cases show what the
+hook asks for and when it refuses. Cases 01-62 pin the strict scopes, 70-86 the default, `guarded`: credentials
+closed, everything else open, and no round stopped. The two cases 40 show that each profile does what it says, with
+the real `codex sandbox` (no model, no credential). They are skipped, and say so, where codex is not installed; CI
+installs codex on macOS for it. Not covered: Windows, where the limit is not applied.
 
 ## `external-schema-branches.py` — structured answer and round cap of the external partner (0.68.0)
 
@@ -1220,7 +1244,7 @@ inside the working tree was tried first and broke every case, since `git add -A`
 repo's own object files as untracked content (a fixture bug, not a hook bug, but an easy one to
 reintroduce).
 
-188 cases cover: the `## Goal-spec` precondition (no spec → allow regardless of content, cases
+216 cases cover: the `## Goal-spec` precondition (no spec → allow regardless of content, cases
 01-02); the core policy (spec + no verdict → deny, + break → deny, + hold → allow, + waiver →
 allow, cases 03-06); content exemption (memory/docs/root-`*.md`-only → allow, mixed diff → deny,
 cases 07-10); branch scoping (a feature-branch push is out of scope unless `--force`, cases
@@ -1303,6 +1327,16 @@ quoted `--git-dir=` judged by its target and not by cwd's branch (197), are deni
 with 0.72.0's module swapped in, and no other row changes. Controls: a feature push from `main` (198),
 a commit whose message says push (199), a memory-only push (200), a `-C` path with an escaped space or
 quoted in part, whose diff is read in that repo (201, 202), and an unclosed quote (203).
+
+New in 0.77.0: a waiver over a break needs the human's word after it, in an interactive session (cases 233-261).
+New in 0.74.1: where a push ends (cases 205-232). Nine rows change with 0.72.1's module swapped in, and no
+other. Six pass there and are denied now: a push from `main` that names no branch before `2>&1` or
+`2>/dev/null` (205, 206), a second push the token parse cannot rebuild, from `main` (216), a quoted `-f` or a
+`main` after a redirection (224, 226), and the value of `-o` read as the remote (228). Three are denied there
+and pass now: a feature push followed by another command with its own `-f`, or by a line that says main
+(207-209). The rest are controls, most of them a flag or a branch after a separator that is not one: inside
+`$(...)`, backticks or quotes, escaped, or in `>|`; 231 and 232 are feature pushes followed by a line that
+names `main`.
 
 ```sh
 python3 test/terminal-precheck-branches.py
@@ -1390,6 +1424,20 @@ terminal action and confirm the 4b ratify gate fires, the sweep surfaces a plant
 adversary returns a `break|hold`, and a `[COMPLETION-REVIEW: …]` is emitted.
 
 ---
+
+## `compact-state-branches.py` — what an open run keeps through a compaction (0.76.0)
+
+`python3 test/compact-state-branches.py` (and `--selftest`). Drives `hooks/save-before-compact.sh` with synthetic
+transcripts, reads the copy it leaves, and then runs `hooks/announce-checkpoint-name.sh` as Claude Code does after the
+compaction. Hermetic: per-case HOME, state directory and project. Not covered: that the agent reads the copy.
+
+## `slim-branches.py` — the reduced copy of a long transcript (0.77.1)
+
+`python3 test/slim-branches.py` (and `--selftest`). Runs every hook on a synthetic transcript and on its reduced copy and
+requires the same answer; then the ways the copy must not be believed (cut, rewritten, replaced, half written, lost,
+locked), that no hook opens the session's transcript by itself (`route-external-adversary.sh` does, on purpose), and the clock that makes the push precheck stop a command it had no time to judge. To see any other suite use
+the copy, run it with `GOAL_SLIM_MIN=0`. Skipped on Windows, where no copy is made. Not covered: a real machine under
+load.
 
 ## `announce-checkpoint-branches.py` — the SessionStart name announcement
 
@@ -1501,7 +1549,7 @@ never have fired. A test that passes because the model happened to be prudent is
 gate. Three observations, not a guarantee, and nothing here exercises two genuinely concurrent
 sessions — still open.
 
-## `shared-checkout-branches.py` — two sessions in one checkout (0.73.0)
+## `shared-checkout-branches.py` — two sessions in one checkout (0.78.0)
 
 For `hooks/watch-shared-checkout.sh` and `hooks/lib/shared_checkout.py`. Each case builds a real repository
 and synthetic transcripts whose file times it sets. It covers when the notice comes (another session, or its

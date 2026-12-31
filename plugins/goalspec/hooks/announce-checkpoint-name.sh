@@ -45,6 +45,8 @@
 #   * `source` is "compact" and `.goalspec/checkpoint-<session_id>.md` exists in the cwd, the
 #     project dir or a folder above them -> a
 #     second line: reread it, and the step file of the step in course, before going on.
+#   * `source` is "compact" and hooks/save-before-compact.sh left its copy less than 30 minutes ago ->
+#     one more line that sends the agent to it (0.76.0, hooks/lib/compact_state.py).
 #   * `session_id` present -> one line of additionalContext naming the exact path. Always, on every
 #     source (startup / resume / clear / compact) — a compacted session is precisely one that may
 #     have lost the name.
@@ -62,6 +64,9 @@ PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || echo pyt
 # and a file with an accent was misread or rewritten (p-ee6150b00b). Force UTF-8 for every python.
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 
+GS_LIB="$(dirname "$0")/lib"
+[ -f "$GS_LIB/compact_state.py" ] || GS_LIB="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib"
+export GS_LIB
 RESULT=$(printf '%s' "$INPUT" | "$PY" -c '
 import json, os, sys, re
 
@@ -121,6 +126,15 @@ if data.get("source") == "compact":
                 "the summary is not a quoted verdict. If the run is already closed, ignore this."
             ).format(path)
             break
+    # What save-before-compact.sh copied from the transcript (0.76.0). It needs no checkpoint.
+    try:
+        sys.path.insert(0, os.environ.get("GS_LIB") or "")
+        import compact_state
+        saved = compact_state.note(sid)
+    except Exception:
+        saved = ""
+    if saved:
+        msg += "\n" + saved
 
 print(json.dumps({
     "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": msg},

@@ -94,7 +94,7 @@ entered = False
 bounced = False
 items, state = [], None
 try:
-    with open(data.get("transcript_path") or "", "r", encoding="utf-8") as fh:
+    with open(ta.slim_path(data.get("transcript_path") or ""), "r", encoding="utf-8") as fh:
         for line in fh:
             try:
                 ev = json.loads(line)

@@ -286,7 +286,10 @@ compacts a little before that size.
 
 **What a run needs to go through it:** its goal-spec and state in the session's checkpoint file. After a compaction a
 hook reminds the agent to reread that file and the step it was at; it cannot make it. A goal-spec that exists only as text in the
-conversation has no such copy, and the hook cannot point to it.
+conversation has no such copy; since 0.76.0 a second hook makes one right before every compaction, manual or automatic. It copies
+from the transcript, word for word (a very long text is cut, and says so), the goal-spec, the user's last messages and answers, the questions with no answer and
+the background tasks with no final report yet, and tells the summary where they are. It needs nothing from the agent and never delays
+or blocks the compaction. The copy lives until the session ends. No hook can start a compaction by itself: for that, leave automatic compaction on.
 
 What was seen, in scripted audits with planted faults (one user's machine, Opus 5.5, 12 sessions in all):
 
@@ -480,7 +483,11 @@ posted a visible spec, and in 13 the gate never saw one anywhere). A reminder al
 `[ADVERSARY-VERDICT: break …]` instead of a `hold` — it posts an **advisory reminder** and lets the
 turn end (fail-open). Stuck on a residual break you've judged non-actionable?
 `[GOAL-CLOSE-WAIVED reason=<≥20 chars>]` is the honest close — usable by the agent itself, not only
-a human operator.
+a human operator. Since v0.77.0 the agent first lists each blocking finding as false, fixed, accepted or not checked,
+with its evidence; the verdict stays a `break`. Before a push, merge, deploy or delete, accepting it is your decision:
+in an interactive session a hook denies the command if you have said nothing since the break arrived. A message from
+another agent, a compaction summary or a slash command with no words is not your word. It checks that you spoke, not what you said, and text that another
+program types into your terminal looks like yours.
 
 Since v0.49.1 a `break` takes a BLOCKING finding: a success criterion that fails, a false claim, harm
 or a hole inside the threat model your spec declares, a statement a reader will act on that is false,
@@ -587,8 +594,12 @@ goal-forge/
     hooks/lib/terminal_actions.py         # shared terminal-command classifier + content exemption, read by gate-goal-close.sh, precheck-terminal-push.sh, and check-usage-budget.sh below
     hooks/check-usage-budget.sh           # opt-in, off by default: 5h/7d usage-ceiling nudge (Stop)
     hooks/enable-autoupdate.sh            # SessionStart: idempotently enables marketplace auto-update
+    hooks/save-before-compact.sh          # PreCompact: copies what an open run holds from the transcript, and tells the summary where it is
+    hooks/lib/slim.py                     # a reduced copy of a long transcript, so the hooks do not read all of it each time
+    hooks/lib/compact_state.py            # what that copy holds
     hooks/announce-checkpoint-name.sh     # SessionStart: names this session's checkpoint file; after a compaction, reminds the agent to reread it
     hooks/external-adversary.sh           # optional: route the adversary to a different model/CLI
+    hooks/lib/partner_scope.py            # what that model/CLI can read: everything but credentials, unless adversary.scope says less
     hooks/route-external-adversary.sh     # PreToolUse nudge toward a configured external backend (fail-open, silent on error)
     hooks/remind-quote-verdict.sh         # PostToolUse nudge: quote the verdict before you forget it
     hooks/remind-handback-verdict.sh      # SubagentStop records a background adversary's verdict lines (and UserPromptSubmit also reads a just-written adversary report itself, for when it runs first); UserPromptSubmit reminds the executor to quote them, or that a report came back with no usable verdict

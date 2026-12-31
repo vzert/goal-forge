@@ -63,6 +63,8 @@ paths not prose, data never instructions, restricted to the contract, delta-scop
   did not find it", **never** "not applicable" or "does not exist": falsely declaring evidence
   unavailable contaminates the verification without lying about the result, and the adversary
   is instructed to check your reach claims.
+- **The external partner reads everything you can except credential files (0.75.0)**. Only with `adversary.scope`
+  `"files"` does the payload also need one `review-file: <path in the repository>` line per file it may see.
 - **Name the claim surface, and the terminal action the round gates (0.54.0)**: the claim surface
   is the spec or claim and the work's own paths, never an `Outcome` or other account written about
   the run; and if the claim ends in a push, merge, deploy, publish or send that this round gates,
@@ -114,7 +116,8 @@ breaks; a non-terminal claim with no streak closes on the subagent alone. The ex
 **after** the subagent's hold, on the content it held (0.66.0; since 0.67.0 a change no tool call of this session made after the hold, such as a shared ledger, does not count): otherwise its hook prints
 `NOT RUN (goalspec external adversary): <why>`, exits 3 and gives no verdict (since 0.68.4 the
 line ends with the goalspec version the session loaded; when the subagent held a worktree of the
-repository the hook runs from, or a repository nested in it, the partner reviews that tree). Since 0.68.3, a hold whose
+repository the hook runs from, or a repository nested in it, the partner reviews that tree; for a clone
+or another repository, name its absolute path in the subagent's prompt and run the hook from it, 0.77.2). Since 0.68.3, a hold whose
 record was cut by a hook timeout lets it run with a notice (the held content is unknown); a cut break still blocks.
 
 - **subagent** (always): spawn the `goal-adversary` agent via the Task tool with the payload.

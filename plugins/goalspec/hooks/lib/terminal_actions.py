@@ -221,6 +221,24 @@ def is_temp_cleanup(command, seen=None):
 _SEEN_NAME_RE = re.compile(r"/([A-Za-z0-9_-]+\.[A-Za-z0-9_]{6,})(?=[/\s\"'`:;,)\]]|$)")
 
 
+def slim_path(transcript_path):
+    """The file to read in place of a long transcript: its reduced copy (slim.py), or the transcript."""
+    try:
+        import slim
+        return slim.path(transcript_path)
+    except Exception:
+        return transcript_path
+
+
+def open_transcript(transcript_path):
+    """The transcript, or its reduced copy, open for reading. Another hook may be rebuilding the copy at
+    this moment: when it is gone, the transcript itself. An absent copy is never an empty session."""
+    try:
+        return open(slim_path(transcript_path), "r", encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return open(transcript_path, "r", encoding="utf-8", errors="replace")
+
+
 def seen_temp_names(transcript_path):
     """mktemp-shaped names that appeared after a `/` in the output of a Bash call of this session
     (not in a command the agent typed: typing a name proves nothing about who made it). Results
@@ -228,7 +246,7 @@ def seen_temp_names(transcript_path):
     counting it would let the second try of any denied delete pass. Unreadable transcript -> empty."""
     names, bash_ids = set(), set()
     try:
-        fh = open(transcript_path, encoding="utf-8", errors="replace")
+        fh = open_transcript(transcript_path)
     except (OSError, TypeError):
         return names
     with fh:
@@ -326,8 +344,12 @@ _GIT_FLAGS = ("--no-pager", "--paginate", "-p", "-P", "--bare", "--no-replace-ob
               "--icase-pathspecs", "--no-optional-locks", "--no-lazy-fetch", "--no-advice")
 # (bare `--exec-path` is absent on purpose: without `=` git prints its path and exits, so
 # `git --exec-path push` never pushes. `--exec-path=<dir>` is accepted through the `=` rule below.)
-_SHELL_SEPARATORS = ("&&", "||", ";", "|", "&", ">", "<")
-_SEPARATOR_RE = re.compile(r"(&&|\|\||[;|&<>])")
+_SHELL_SEPARATORS = ("&&", "||", ";", "|", "&")
+# A redirection keeps its descriptor: `2>&1` read as `2` and `>` made `git push origin 2>&1` a push to a
+# branch named 2, so it passed from main (until 0.74.1).
+_SEPARATOR_RE = re.compile(r"(?<!\\)(&&|\|\||(?:(?<!\S)\d+)?(?:>\||[<>])|[;|&])")
+_REDIRECT_RE = re.compile(r"\d*(?:>\||[<>])$")
+_END_OF_LINE = "\0"  # what git_calls puts for a newline: no shell word can hold it
 
 
 _QUOTED_PIECE_RE = re.compile(r"(" + _DQUOTED + r")|'([^']*)'|\\([\s\"'])", re.S)
@@ -349,20 +371,55 @@ def _unquote(word):
     return out if out != word else word.strip("\"'")
 
 
+def _end_unsure(raw):
+    """True when these tokens may not be whole shell words, so a separator met after them may not be one
+    either: a parenthesis, a backtick, a backslash, or a token whose quotes do not close in it
+    (`git push origin "$(git branch | tail -1)" --force`)."""
+    return any(c in t for t in raw for c in "(`\\") or any(t.count(q) % 2 for t in raw for q in "\"'")
+
+
+def _still_open(state, word):
+    """The quotes, backticks and parentheses open after `word`, given those open before it, outermost first."""
+    prev = ""
+    for c in word:
+        top = state[-1:]
+        if prev == "\\" and top != "'":
+            prev = ""
+            continue
+        if c == top or (c == ")" and top == "("):
+            state = state[:-1]
+        elif top != "'" and (c in "\"`" or (c == "'" and top != '"') or (c == "(" and (top != '"' or prev == "$"))):
+            state += c
+        prev = c
+    return state
+
+
 def git_calls(command, sub, cwd):
-    """-> [(repo_dir, args), ...] for every `git [global options] <sub> ...` in `command`.
+    """-> [(repo_dir, args), ...]: _git_calls without its third value."""
+    return [(d, args) for d, args, _ in _git_calls(command, sub, cwd)]
+
+
+def _git_calls(command, sub, cwd):
+    """-> [(repo_dir, args, unsure), ...] for every `git [global options] <sub> ...` in `command`. `unsure`
+    is None when the args are known whole. When they may not be (_end_unsure), what follows may belong to
+    this call too, and `unsure` holds the args before the first redirection: a second reading to judge.
 
     repo_dir is `cwd` with every `-C <dir>` applied in order, the way git applies them (a relative
     -C resolves against the previous one; a value with spaces is rejoined, _word_at). Before 0.45.0
     the branch/diff checks below always used the HOOK's cwd, so `git -C /other/repo push origin main`
     was judged against whatever repo the session happened to sit in, and only the first push of a
     chained `git push origin feat && git push origin main` was ever looked at. args stops at the
-    first shell separator or redirection, attached or not (`main&&echo`, `main;echo`, `main>out`),
-    so a trailing command is never read as the push target. `--git-dir`/`--work-tree` are skipped,
-    not resolved: a push that names only those is judged against cwd, as before.
+    first shell separator, attached or not (`main&&echo`, `main;echo`), at a comment, or at the end of a
+    line that leaves no quote open (_still_open) or has a redirection, so a trailing command is not read as
+    part of the push. A redirection
+    (`main>out`, `2>&1`) is left out with its target, and what follows it is read: the shell takes
+    `git push origin 2>&1 main` as a push of main.
+    `--git-dir`/`--work-tree` are skipped, not resolved: a push that names only those is judged against
+    cwd, as before.
     Split on whitespace, not shlex, on purpose: an unbalanced quote (a heredoc in the same command)
     would make shlex raise, and every caller fails open, so a raise would silently ALLOW the push."""
-    toks = _SEPARATOR_RE.sub(r" \1 ", command or "").split()
+    lines = (command or "").replace("\\\n", " ").replace("\n", " %s " % _END_OF_LINE)
+    toks = _SEPARATOR_RE.sub(r" \1 ", lines).split()
     calls = []
     for i, t in enumerate(toks):
         t = t.lstrip("\"'(")  # `bash -c "git push ..."`, `(git push ...)`
@@ -386,12 +443,31 @@ def git_calls(command, sub, cwd):
                 continue
             break
         if j < len(toks) and toks[j] == sub:
-            args = []
-            for a in toks[j + 1:]:
-                if a in _SHELL_SEPARATORS:
+            args, raw, state, target, cut = [], [], "", False, None  # target: the next word is a redirection's, not the push's
+            n = j
+            while n + 1 < len(toks):
+                n += 1
+                a = toks[n]
+                if a == _END_OF_LINE:
+                    if not state or cut is not None:
+                        break
+                elif _REDIRECT_RE.match(a):
+                    target, cut = True, len(args) if cut is None else cut
+                elif a == "&" and (_REDIRECT_RE.match(toks[n - 1]) or toks[n + 1:n + 2] == [">"]):
+                    continue  # the `&` of `2>&1` or of `&>out`, not a background job
+                elif a in _SHELL_SEPARATORS or (a[0] == "#" and not state):
                     break
-                args.append(a.strip("\"'").rstrip(")"))  # `"main"`, `'+feat'`, `...main")`
-            calls.append((d, args))
+                elif target:
+                    target = False
+                    raw.append(a)
+                    state = _still_open(state, a)
+                elif sub == "push" and a in ("-o", "--push-option") and n + 1 < len(toks):
+                    n = _word_at(toks, n + 1)[1]  # its value is not a branch, and may hold a separator
+                else:
+                    raw.append(a)
+                    state = _still_open(state, a)
+                    args.append(a.strip("\"'").rstrip(")"))  # `"main"`, `'+feat'`, `...main")`
+            calls.append((d, args, args[:cut] if _end_unsure(raw) else None))
     return calls
 
 
@@ -471,13 +547,19 @@ def is_terminal(command, cwd, seen=None):
             return True, other, other == "merge" and len(kinds) == 1
     kind = "push"
     if kind == "push":
-        if FORCE_FLAG_RE.search(command):
+        calls = _git_calls(command, "push", cwd)
+        # Not every push was rebuilt (`bash -c 'cd x; git push'`): cwd's branch is judged too.
+        lost = len(PUSH_RE.findall(command)) > len(calls)
+        if lost and current_branch(cwd) in protected_branches(cwd):
             return True, kind, True
-        calls = git_calls(command, "push", cwd)
-        if not calls:  # classify() saw a push the token parse could not rebuild: judge cwd
-            branch = current_branch(cwd)
-            return bool(branch and branch in protected_branches(cwd)), kind, True
-        for repo, args in calls:
+        # A force flag is read in the args of its own push (push_targets, below). It is searched in the
+        # whole command, as it always was until 0.74.1, when a push is lost or its end is not sure: only
+        # with every end known is the `-f` of `gh api -f title=x` somebody else's (p-903411c5cc).
+        # An unsure end does not bring in cwd's branch: measured, that denied 50 more real commands from
+        # main, nearly all of them messages that quote a push.
+        if FORCE_FLAG_RE.search(command) and (lost or any(u is not None for _, _, u in calls)):
+            return True, kind, True
+        for repo, args in [c[:2] for c in calls] + [(d, u) for d, _, u in calls if u is not None]:
             if not os.path.isdir(repo or ""):
                 # `-C "$VAR"` or a path that does not exist here: the branch cannot be read, so
                 # this cannot be confirmed out of scope. Unknown resolves to terminal, the same
@@ -746,6 +828,24 @@ def read_transcript_text(transcript_path):
     return "\n".join(it["text"] for it in read_transcript_items(transcript_path) if it["kind"] == "text")
 
 
+# A user event with no `origin` that no person wrote: a teammate's or another session's message (541 seen
+# in 35 days on one machine), an interruption mark. A slash command counts only when the event says a person
+# typed it and it carries words: a `/compact <instructions>` sent by a script or another agent has no
+# `origin` (the first "word" after 37 of 581 real breaks).
+_NOT_TYPED = ("Another Claude session sent a message", "<teammate-message", "[Request interrupted")
+_COMMAND_TAG = re.compile(r"\s*<command-(name|message)>")
+_COMMAND_WORDS = re.compile(r"<command-args>\s*[^\s<]")
+
+
+def _typed_by_human(ev, texts):
+    origin = ev.get("origin")
+    if ev.get("isCompactSummary") or isinstance(origin, dict) and origin.get("kind") not in (None, "human"):
+        return False
+    typed = isinstance(origin, dict) and origin.get("kind") == "human"
+    return any(t.strip() and not t.lstrip().startswith(_NOT_TYPED)
+               and (not _COMMAND_TAG.match(t) or typed and bool(_COMMAND_WORDS.search(t))) for t in texts)
+
+
 def _collect_event(ev, items, state=None):
     """Append the items one transcript event contributes (see read_transcript_items). `state`
     carries, across events, the tool_use ids of goal-adversary spawns and their agent ids, so a
@@ -782,6 +882,11 @@ def _collect_event(ev, items, state=None):
             rv = _relayed_verdict_item(prompt, ev.get("timestamp"))
             if rv:
                 items.append(rv)
+        # 0.77.0: what the human types while the agent works comes as this attachment, not as a user
+        # event. Only break_unanswered reads it: it does not open a turn (see last_wake_index).
+        aorigin = att.get("origin") if isinstance(att, dict) else None
+        if isinstance(aorigin, dict) and aorigin.get("kind") == "human" and att.get("type") == "queued_command" and prompt:
+            items.append({"kind": "queued_prompt", "timestamp": ev.get("timestamp"), "text": ""})
         return
     if ev.get("type") == "user":
         # 0.46.8 (p-1f14f32fb1): the same hand-back, delivered while the session is idle, is a user
@@ -808,10 +913,15 @@ def _collect_event(ev, items, state=None):
             elif isinstance(blk, dict) and blk.get("type") == "tool_result":
                 # 0.60.0: an AskUserQuestion counts for the ratify brake only once answered.
                 state.setdefault("answered_tool_uses", set()).add(blk.get("tool_use_id"))
+                # 0.77.0: the answer where it arrived, not where the question was asked: a break can land
+                # while a question is open. Only break_unanswered reads it.
+                if blk.get("tool_use_id") in state.get("asks", ()):
+                    items.append({"kind": "human_answer", "timestamp": ev.get("timestamp"), "text": ""})
                 # 0.68.2 (issue #1): an ExitPlanMode counts only with the harness approval text.
                 if blk.get("tool_use_id") in state.get("plan_exits", ()) \
                         and PLAN_APPROVED_RE.match(_tool_result_text(blk.get("content"))):
                     state.setdefault("approved_plans", set()).add(blk.get("tool_use_id"))
+                    items.append({"kind": "human_answer", "timestamp": ev.get("timestamp"), "text": ""})
             if isinstance(blk, dict) and blk.get("type") == "tool_result" \
                     and blk.get("tool_use_id") in state["adversary_spawns"]:
                 rtext = _tool_result_text(blk.get("content"))
@@ -843,11 +953,14 @@ def _collect_event(ev, items, state=None):
         if entry:
             items.append({"kind": "goalspec_entry", "timestamp": ev.get("timestamp"), "text": "",
                           "skill": "interview" if "interview" in entry.group(0) else "goalspec"})
+            items[-1]["human"] = _typed_by_human(ev, utexts)
         elif utexts and not ev.get("isMeta") and not all(
                 u.lstrip().startswith(HARNESS_TEXT_PREFIXES) for u in utexts):
             # A real user prompt (not a tool_result, not a harness-injected meta
             # message): the turn boundary waiver_covers_command() scopes to.
+            # "human": whether a person wrote it (_typed_by_human). Only break_unanswered asks (0.77.0).
             items.append({"kind": "user_prompt", "timestamp": ev.get("timestamp"), "text": ""})
+            items[-1]["human"] = _typed_by_human(ev, utexts)
             items.append({"kind": "wake", "timestamp": ev.get("timestamp"), "text": ""})
         elif utexts and isinstance(ev.get("origin"), dict):
             # 0.68.6 (#10489): something else that starts a new turn of the model — a background
@@ -891,6 +1004,7 @@ def _collect_event(ev, items, state=None):
         elif blk.get("type") == "tool_use" and blk.get("name") == "AskUserQuestion":
             # 0.60.0: a modal raised to the human (ratify_brake_armed). read_transcript_items
             # keeps it only once its result has arrived and is not an error.
+            state.setdefault("asks", set()).add(blk.get("id"))
             items.append({"kind": "ask", "timestamp": ts, "text": "", "id": blk.get("id")})
         elif blk.get("type") == "tool_use" and blk.get("name") == "ExitPlanMode":
             # 0.68.2 (issue #1): in plan mode the human approves the plan through ExitPlanMode, which
@@ -1003,7 +1117,7 @@ def read_transcript_items(transcript_path, state=None):
     try:
         if not transcript_path or not os.path.isfile(transcript_path):
             return items
-        with open(transcript_path, "r", encoding="utf-8", errors="replace") as fh:
+        with open_transcript(transcript_path) as fh:
             for line in fh:
                 line = line.strip()
                 if not line:
@@ -1411,9 +1525,50 @@ def waiver_covers_command(items, command, tool_use_id=None):
 
     The Stop gate's waiver (has_waiver, below) is a DIFFERENT contract — close the goal over a
     residual break — and stays transcript-wide. Do not route it through this."""
+    return text_waiver_line(items, command, tool_use_id) is not None
+
+
+def text_waiver_line(items, command, tool_use_id=None):
+    """The waiver waiver_covers_command() honors, as written, or None: the precheck shows it."""
     seq, start = _waiver_window(items, command, tool_use_id)
-    return any(it["kind"] == "text" and re.search(WAIVER_RE, it["text"], re.I)
-               for it in seq[start:])
+    found = [m.group(0) for it in seq[start:] if it["kind"] == "text" for m in re.finditer(WAIVER_RE, it["text"], re.I)]
+    return found[-1] if found else None
+
+
+def break_unanswered(items):
+    """0.77.0 -- True when the verdict on record is a break and, since that break arrived, an interactive
+    session has had no word from the human: no typed prompt, no message typed while the agent worked,
+    no answered question, no approved plan. A waiver then claims an authorization nobody gave.
+
+    Measured over 35 days on one machine (56 waivers in 33 sessions, nearly all naming the human):
+    each of the 8 that let a command through over a break had the human's word after it, so
+    asking for it denies none of them. It checks that the human spoke, never what they said. A break
+    quoted again, an older one included, is not a new break, until a hold. A completion-review does not
+    clear it: the agent writes that marker. Text that another program types into the terminal looks
+    like the human's. An entrypoint that is not interactive (or not known) is not held."""
+    ep = next((it.get("value") for it in items if it["kind"] == "entrypoint"), None)
+    if ep not in RATIFY_ENTRYPOINTS:
+        return False
+    since, seen = None, set()
+    for i, it in enumerate(items):
+        if it["kind"] == "relayed_verdict":
+            word, now = it.get("verdict"), it.get("line")
+        elif it["kind"] == "text":
+            ms = list(re.finditer(VERDICT_RE, it["text"], re.I))
+            if not ms:
+                continue
+            word, now = ms[-1].group(1).lower(), ms[-1].group(0)
+        else:
+            continue
+        now = re.sub(r"\s+", " ", now or "").lower()
+        if word != "break":
+            since, seen = None, set()
+        elif now not in seen:
+            since = i
+            seen.add(now)
+    return since is not None and not any(
+        it["kind"] in ("human_answer", "queued_prompt") 
+        or it["kind"] in ("user_prompt", "goalspec_entry") and it.get("human", it["kind"] == "user_prompt") for it in items[since + 1:])
 
 
 def _waiver_window(items, command, tool_use_id):
@@ -1615,9 +1770,28 @@ FILE_WAIVER_ALLOW = (
 # 0.57.0 — the waiver sentence of the precheck deny, kept here for the apostrophe reason above.
 # It names the checkpoint route because text written in the middle of a turn can be stored as a
 # narration paraphrase without the marker (file_waiver_line).
+# Deny text of the push precheck when it could not finish in time (0.77.1).
+OUT_OF_TIME = (
+    "goalspec terminal-action precheck: this looks like a push, merge, deploy or delete, and the transcript of this session "
+    "could not be read in {seconds} s, so whether it was reviewed is not known. Nothing is wrong with the command. Run it "
+    "again in a moment: what was read is kept, and the next try has less to read. If it happens again, the machine is very "
+    "busy or the transcript is very long: tell the human."
+)
+
+# Deny text for a waiver over a break the human has not answered (break_unanswered).
+WAIVER_UNANSWERED = (
+    "goalspec terminal-action precheck: a waiver is written, but the last adversary verdict on record is a break and the "
+    "human has not said anything since it arrived. Accepting a break before a push, merge, deploy or delete is their "
+    "decision. First check every BLOCKING finding of that verdict: one that nobody checked allows no waiver. Then raise an "
+    "AskUserQuestion with the verdict as it is and each finding with its state (false; fixed; fixed and not reviewed again; "
+    "true and left as it is), its evidence and, for one left as it is, who it affects. If they accept, put a new waiver, worded differently, in {path} with the Edit tool and retry the command in a later message. "
+    "Do not ask for a skip of the review: ask about these findings."
+)
+
 WAIVER_DENY_NOTE = (
     " The waiver is not the default way past this: use [GOAL-CLOSE-WAIVED reason=<>=20 chars>] "
-    "only when the user explicitly authorized skipping the adversary for this command, and it "
+    "only in two cases: the user explicitly authorized running this command with no review, or the last verdict is a break "
+    "whose every BLOCKING finding was checked and the user accepted what is left (steps/close.md, Waiver). It "
     "covers this one command in this turn, not the rest of the session. Put that line in {path} "
     "with the Edit tool (append it; a Write replaces the whole file), worded differently from any "
     "earlier waiver, then retry the command in a later message: a tool call is stored as written, "
@@ -1747,7 +1921,7 @@ def background_work_in_flight(transcript_path, now=None):
     try:
         if not transcript_path or not os.path.isfile(transcript_path):
             return False
-        with open(transcript_path, "r", encoding="utf-8", errors="replace") as fh:
+        with open_transcript(transcript_path) as fh:
             for line in fh:
                 try:
                     ev = json.loads(line)

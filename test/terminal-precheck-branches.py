@@ -1322,6 +1322,65 @@ case("204-quotes-inside-quoted-substitution-push-main-DENY", _worded(
 case("203-unclosed-quote-value-push-main-DENY", _worded(
     "203", 'git -c user.name="Ana push origin main'))
 
+# 0.74.1: where a push ends. With 0.72.1's module 205, 206, 216, 224, 226 and 228 passed and 207-209 were
+# denied (p-903411c5cc). The rest are controls.
+case("205-redirected-push-names-no-branch-from-main-DENY", _worded(
+    "205", "git push -q origin 2>&1 | tail -3", feature=False))
+case("206-stderr-to-file-names-no-branch-from-main-DENY", _worded(
+    "206", "git push origin 2>/dev/null", feature=False))
+case("207-f-of-another-command-after-feature-push-ALLOW", _worded(
+    "207", "git push origin feature/x && gh api repos/o/r/pulls -f title=x"))
+case("208-f-of-another-command-on-the-next-line-ALLOW", _worded(
+    "208", "git push origin feature/x\ngh api repos/o/r/pulls -f title=x"))
+case("209-main-named-on-the-next-line-ALLOW", _worded(
+    "209", "git push origin feature/x\necho main"))
+case("210-force-after-the-redirection-DENY", _worded(
+    "210", "git push origin feature/x 2>&1 --force"))
+case("211-force-in-the-second-push-DENY", _worded(
+    "211", "git push origin feature/x; git push -f origin feature/x"))
+case("212-force-in-a-push-the-parse-cannot-rebuild-DENY", _worded(
+    "212", "echo $(git push -f origin feature/x)"))
+case("213-feature-push-with-redirection-from-main-ALLOW", _worded(
+    "213", "git push -u origin feature/x 2>&1 | tail -3", feature=False))
+case("214-branch-after-a-line-continuation-DENY", _worded(
+    "214", "git push origin \\\n  main"))
+case("215-force-after-both-streams-redirected-DENY", _worded(
+    "215", "git push origin feature/x &>out.txt -f"))
+case("216-second-push-the-parse-cannot-rebuild-from-main-DENY", _worded(
+    "216", "git push origin feature/x\nbash -c 'cd . && git push'", feature=False))
+case("217-force-after-a-pipe-inside-substitution-DENY", _worded(
+    "217", 'git push origin "$(git branch --show-current | tail -1)" --force'))
+case("218-force-after-an-or-inside-substitution-DENY", _worded(
+    "218", "git push origin $(git branch --show-current || echo x) --force-with-lease"))
+case("219-force-after-a-clobber-redirection-DENY", _worded(
+    "219", "git push origin feature/x >|push.log --force"))
+case("220-force-after-a-separator-inside-quotes-DENY", _worded(
+    "220", 'git push -o "ci.variable=A=1;B=2" --force origin feature/x'))
+case("221-force-after-a-pipe-inside-backticks-DENY", _worded(
+    "221", "git push origin `git branch --show-current | tail -1` -f"))
+case("222-main-after-a-newline-inside-quotes-DENY", _worded(
+    "222", 'git push -o "a\nb" origin main'))
+case("223-force-after-an-escaped-separator-DENY", _worded(
+    "223", "git push -o a=\\;b --force origin feature/x"))
+case("224-quoted-force-after-a-redirection-DENY", _worded(
+    "224", "git push origin feature/x 2>&1 '-f'"))
+case("225-quoted-value-with-a-space-and-another-f-from-main-DENY", _worded(
+    "225", 'git push -o "a b" origin && rm -f out.txt', feature=False))
+case("226-main-after-the-redirection-DENY", _worded(
+    "226", "git push origin 2>&1 main"))
+case("227-push-option-over-two-lines-from-main-DENY", _worded(
+    "227", 'git push 2>&1 -o "a\nb"', feature=False))
+case("228-push-option-value-is-no-remote-from-main-DENY", _worded(
+    "228", "git push -o ci.skip origin", feature=False))
+case("229-substitution-after-a-redirection-from-main-DENY", _worded(
+    "229", "git push >out.txt $(git remote | head -1)", feature=False))
+case("230-push-option-with-a-separator-then-a-line-from-main-DENY", _worded(
+    "230", 'git push -o "a;b"\necho "$(date)"', feature=False))
+case("231-computed-branch-then-a-pr-against-main-ALLOW", _worded(
+    "231", 'git push -u origin "$(git branch --show-current)" 2>&1\ngh pr create --base main --title x'))
+case("232-comment-with-an-apostrophe-then-main-ALLOW", _worded(
+    "232", "git push -u origin feature/x 2>&1 # don't join yet\ngit diff main"))
+
 
 def run_hook_raw(payload):
     out = subprocess.run([BASH, HOOK], input=json.dumps(payload),
@@ -1349,6 +1408,87 @@ def run_hook_raw_text(text):
 
 # EXPECT: case-name -> required decision. Every case name ends in what it must produce, so this is
 # derived mechanically rather than hand-duplicated.
+# 0.77.0: a waiver over a break needs the word of the human after that break, in an interactive session.
+# 233 is the hole: before, any waiver passed. 234-238 are the ways the human speaks. 239-242 are what looks
+# like it and is not. 243-247 are what the check must leave alone.
+CLI = {"raw": {"type": "user", "entrypoint": "cli", "origin": {"kind": "human"}, "message": {"role": "user", "content": "hazlo"}}}
+YES = {"raw": {"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": "acepto, publica"}}}
+FW_BREAK = [CLI, {"text": SPEC_TEXT}, {"text": BREAK_TEXT}]
+W_FILE = {"write": (CKPT, FW_LINE), "write_id": "w233"}
+
+
+def _ask(result="acepto", error=False):
+    return [{"raw": {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "AskUserQuestion", "id": "q1", "input": {}}]}}},
+            {"raw": {"type": "user", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "q1", "content": result, "is_error": error}]}}}]
+
+
+def _queued(kind):
+    return {"raw": {"type": "attachment", "attachment": {"type": "queued_command", "prompt": "acepto", "origin": {"kind": kind}}}}
+
+
+NEEDS = "has not said anything since it arrived"
+case("233-waiver-over-an-unanswered-break-DENY", _fw("233", FW_BREAK + [W_FILE], False, NEEDS))
+case("234-human-typed-after-the-break-ALLOW", _fw("234", FW_BREAK + [YES, W_FILE], True))
+case("235-human-answered-a-question-ALLOW", _fw("235", FW_BREAK + _ask() + [W_FILE], True))
+case("236-human-typed-while-the-agent-worked-ALLOW", _fw("236", FW_BREAK + [_queued("human"), W_FILE], True))
+case("237-break-quoted-again-after-the-answer-ALLOW", _fw("237", FW_BREAK + [YES, {"text": BREAK_TEXT}, W_FILE], True))
+case("238-text-waiver-after-the-answer-ALLOW", _fw("238", FW_BREAK + _ask() + [{"text": FW_LINE}], True))
+case("239-rejected-question-DENY", _fw("239", FW_BREAK + _ask("The user doesn't want to proceed", True) + [W_FILE], False, NEEDS))
+case("240-another-agents-message-DENY", _fw("240", FW_BREAK + [_queued("peer"), {"raw": {
+    "type": "user", "origin": {"kind": "peer"}, "message": {"role": "user", "content": "Another Claude session sent a message: ok"}}},
+    W_FILE], False, NEEDS))
+case("241-text-waiver-over-an-unanswered-break-DENY", _fw("241", FW_BREAK + [{"text": FW_LINE}], False, NEEDS))
+case("242-a-newer-break-needs-a-new-answer-DENY", _fw(
+    "242", FW_BREAK + [YES, {"text": BREAK_TEXT.replace("incomplete=0", "incomplete=7")}, W_FILE], False, NEEDS))
+case("243-no-break-on-record-ALLOW", _fw("243", [CLI, {"text": SPEC_TEXT}, W_FILE], True))
+case("244-hold-after-the-break-ALLOW", _fw("244", FW_BREAK + [{"text": HOLD_TEXT}, W_FILE], True))
+case("245-headless-session-ALLOW", _fw("245", [{"raw": dict(CLI["raw"], entrypoint="sdk-cli")}, {"text": SPEC_TEXT}, {"text": BREAK_TEXT}, W_FILE], True))
+case("246-unanswered-break-and-no-waiver-DENY", _fw("246", FW_BREAK, False, "no operative"))
+
+
+def _user(text, **kw):
+    return {"raw": dict({"type": "user", "message": {"role": "user", "content": text}}, **kw)}
+
+
+# Found by the goal-adversary on the first cut: user events with no `origin` that no person wrote (247-250),
+# and healthy waivers it denied (251-254).
+case("247-teammate-message-with-no-origin-DENY", _fw("247", FW_BREAK + [
+    _user("Another Claude session sent a message:\n<teammate-message teammate_id=\"x\">listo</teammate-message>"), W_FILE], False, NEEDS))
+case("248-compaction-summary-DENY", _fw("248", FW_BREAK + [
+    _user("This session is being continued from a previous conversation", isCompactSummary=True), W_FILE], False, NEEDS))
+case("249-interruption-mark-DENY", _fw("249", FW_BREAK + [_user([{"type": "text", "text": "[Request interrupted by user]"}]), W_FILE], False, NEEDS))
+case("250-bare-slash-command-DENY", _fw("250", FW_BREAK + [
+    _user("<command-name>/reload-plugins</command-name>\n<command-message>r</command-message>\n<command-args></command-args>"), W_FILE], False, NEEDS))
+case("251-slash-command-with-words-ALLOW", _fw("251", FW_BREAK + [
+    _user("<command-name>/x</command-name>\n<command-message>x</command-message>\n<command-args>acepto, publica</command-args>", origin={"kind": "human"}), W_FILE], True))
+case("252-break-lands-while-a-question-is-open-ALLOW", _fw("252", [CLI, {"text": SPEC_TEXT}, _ask()[0], {"text": BREAK_TEXT}, _ask()[1], W_FILE], True))
+OLDER = BREAK_TEXT.replace("unfalsified=0", "unfalsified=3")
+case("253-an-older-break-recalled-after-the-answer-ALLOW", _fw(
+    "253", [CLI, {"text": SPEC_TEXT}, {"text": OLDER}, {"text": BREAK_TEXT}, YES, {"text": "Ronda 1: \n" + OLDER}, W_FILE], True))
+# Second round: a close marker the agent writes, and a command another program sent, are nobody's word.
+CLOSED = {"text": "[COMPLETION-REVIEW: adversary model=different (claude-sonnet-5)]"}
+case("254-close-marker-does-not-clear-the-break-DENY", _fw("254", FW_BREAK + [CLOSED, W_FILE], False, NEEDS))
+case("257-new-run-the-human-asked-for-ALLOW", _fw("257", FW_BREAK + [CLOSED, YES, {"text": SPEC_TEXT}, W_FILE], True))
+case("258-compact-sent-by-a-program-DENY", _fw("258", FW_BREAK + [
+    _user("<command-name>/compact</command-name>\n<command-message>c</command-message>\n<command-args>Conserva tu papel</command-args>"),
+    W_FILE], False, NEEDS))
+
+
+
+def _plan(result):
+    return [{"raw": {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "ExitPlanMode", "id": "p1", "input": {}}]}}},
+            {"raw": {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "p1", "content": result}]}}}]
+
+
+case("260-approved-plan-ALLOW", _fw("260", FW_BREAK + _plan("User has approved your plan. You can now start coding.") + [W_FILE], True))
+case("261-plan-not-approved-DENY", _fw("261", FW_BREAK + _plan("Plan mode exited") + [W_FILE], False, NEEDS))
+case("259-goalspec-typed-with-words-ALLOW", _fw("259", FW_BREAK + [
+    _user("<command-name>/goalspec:goalspec</command-name>\n<command-args>acepto, publica</command-args>", origin={"kind": "human"}), W_FILE], True))
+case("255-deny-text-does-not-offer-an-unchecked-finding-DENY", _fw("255", FW_BREAK + [W_FILE], False, "one that nobody checked allows no waiver"))
+case("256-no-waiver-text-names-both-cases-DENY", _fw("256", FW_BREAK, False, "whose every BLOCKING finding was checked"))
+
+
 def expected(name):
     return "deny" if name.endswith("-DENY") else "allow"
 

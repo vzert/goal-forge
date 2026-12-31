@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Branch suite for plugins/goalspec/hooks/watch-shared-checkout.sh (0.73.0).
+"""Branch suite for plugins/goalspec/hooks/watch-shared-checkout.sh (0.78.0).
 
     python3 test/shared-checkout-branches.py              # the cases
     python3 test/shared-checkout-branches.py --selftest   # break the component, require a case to notice

@@ -1,5 +1,5 @@
 """shared_checkout.py -- which other sessions were just active in this git checkout, and what
-watch-shared-checkout.sh says about them (p-f60dbca615, 0.73.0).
+watch-shared-checkout.sh says about them (p-f60dbca615, 0.78.0).
 
 A session counts when its transcript, or one of its subagents', was written in the last LIVE_SECONDS and the
 last directory it records is in the same checkout (a worktree is another one). It may have ended since (the
