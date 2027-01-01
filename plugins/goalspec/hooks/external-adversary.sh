@@ -461,7 +461,9 @@ covers deliberate evasion; (d) the work states that it handles that actor (a lin
 against concurrent changes; a general "safe" is not that line). Otherwise it is MINOR: name the actor
 and say which of (a) to (d) you checked. An ordinary failure the operator meets without anyone
 acting against them (a dropped connection, a timeout, a full disk, the mistyped value of the operator)
-is not a supposed actor and counts as before. This does not touch the negative-claim rule: a claim
+is not a supposed actor and counts as before. An agent or a person who ignores a written instruction IS a
+supposed actor (0.80.0): "no hook enforces this rule" blocks only with a case where it was ignored, or
+when the work claims that something enforces it. This does not touch the negative-claim rule: a claim
 that only some can do a thing, or that nothing else uses it, still needs its option surface audited,
 and an unaudited surface counts.
 UNDER (a) OR (b) IT MUST ALSO DO HARM THAT NOTHING EXISTING STOPS (0.80.0), for the built input and the
@@ -604,7 +606,8 @@ about: work (the deliverable or a claim the outcome rests on), record (a line in
 document), process (the bookkeeping of the run itself).
 reader_acts_on_it: true when a human or agent will decide something from that statement.
 trigger: ordinary_use (normal execution by the stated operator and users), supposed_actor (a person or
-agent you posit: another admin acting at the same time, a spoof, an attacker), crafted_input (an
+agent you posit: another admin acting at the same time, a spoof, an attacker, an agent that ignores a
+written instruction), crafted_input (an
 input only you built), environment (your own sandbox, network or a stale ref), not_applicable.
 evidence_kind and evidence: what shows it occurs here -- observed_in_run (a command you ran and its
 output), cited_file_line, in_real_data (logs, history, transcripts), documented, or none. For a

@@ -25,13 +25,12 @@ version bump are never delivered to already-installed users.
   `"external"`, in the project's config or the user's own, the agent runs it when it is due and does not skip it, or ask
   again, because the project holds personal data. A written ban of the user or the project still stops it, and a round
   that was due and did not run is always said. The setup guide says where the data goes (with codex, to OpenAI), that
-  the global setting covers every project, and how to narrow it or turn it off in one.
-  - **`"backend": "subagent"` in a project's own config is now a stop the hook enforces** (`NOT RUN`), also after two
-    breaks. Before, the partner still ran if an agent called it. A ban written in `CLAUDE.md` is an instruction: no hook reads it.
+  the global setting covers every project, how to narrow it or turn it off in one, and that no hook reads a ban written in `CLAUDE.md`.
 - **A case the adversary built, or one that needs an actor it supposed, blocks only with proof and harm**, for both
   adversaries. Naming who would cause it is no longer enough: it takes the record where it is seen, or the ordinary
   steps that lead to it, and a harm to someone. What the threat model, a criterion or the documentation names counts as
-  before. A claim or a criterion that does not name the case is not failed by it alone: 55 of the 56 real findings below cite one.
+  before. A claim or a criterion that does not name the case is not failed by it alone: 55 of the 56 real findings below cite a criterion.
+  An agent that ignores a written instruction is a supposed actor too: "no hook enforces this" needs a case where it was ignored.
 - **A hole whose harm something existing already stops is MINOR**, in ordinary use too, except when a claim
   is false, or a criterion fails, in ordinary use or on a case it names. The case reported: a voter taps an old retry button and the city's service refuses the second vote.
   - With `codex exec` the hook decides it from new fields of the JSON answer (`occurs_by`, `real_harm`, `harm`,
@@ -46,7 +45,7 @@ ban in `CLAUDE.md`, 0.80.0 did not run it and said so, 2 of 2.
 **What to expect of the severity change: little in the number of rounds.** Of 1,175 blocking findings of codex in 474
 real rounds, 56 are of the kind that must now bring proof and harm; if none did, cycles with a hold would go from 43 to
 44 of 196. Of the 10 of those read one by one, 5 were true defects of medium impact: they still block only if the
-partner writes the steps. How many findings the "already stopped" rule lowers is not known, because the old answers have no such field. In two
+partner shows that they occur and whom they harm. How many findings the "already stopped" rule lowers is not known, because the old answers have no such field. In two
 trials of each version the old-button case did not separate them: real codex refuted it in both, and neither
 version's executor added steps to the flow for it.
 

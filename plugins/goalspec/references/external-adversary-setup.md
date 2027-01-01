@@ -163,8 +163,8 @@ had turned the cap off there.
    that entirely). A project file can then override just one key (point at a different CLI, or set
    `backend: "subagent"` to opt out) **or** add only `sweep_files` **without** nulling the global
    adversary. **Whatever `backend` resolves to is a default, never a ceiling**: the skill requires the
-   *other* backend for the next round after two consecutive breaks from one of them (step 6). One value
-   suspends that since 0.80.0: `"subagent"` in a **project** file, where the hook refuses to run the partner. Both surfaces use this same per-key fallback — `/goalspec` step 6 reads `adversary.backend`,
+   *other* backend for the next round after two consecutive breaks from one of them (step 6), and no
+   value here suspends that; with the external off the agent asks you before it sends anything (0.80.0). Both surfaces use this same per-key fallback — `/goalspec` step 6 reads `adversary.backend`,
    `external-adversary.sh` reads `external_cmd` — so the routing decision and the command invoked are
    drawn from the same resolution and never disagree.
 3. On a terminal run (and after two consecutive subagent breaks), `/goalspec` step 6 will then also run `hooks/external-adversary.sh`, which pipes the pointer payload +
@@ -187,9 +187,9 @@ be read. The global setting covers **every** project you open, those of your cli
 | You want | Set |
 |---|---|
 | The partner in every project | `"backend": "external"` in `~/.claude/goal.config.json` |
-| Never in this project | `"backend": "subagent"` in its `.claude/goal.config.json`. **The hook itself refuses to run there**, whatever an agent decides. Use this one for data that must not leave. |
+| Not in this project | `"backend": "subagent"` in its `.claude/goal.config.json` |
 | In this project, but only on the change | `"scope": "repo"` or `"files"` there |
-| To say it in words | a line in the project's `CLAUDE.md`, such as "this project's data must not be sent to third parties". The agent is told to obey it and to tell you that the partner did not run, but no hook reads that line: it is as strong as any other instruction. |
+| To forbid it in words | a line in the project's `CLAUDE.md`, such as "this project's data must not be sent to third parties". The agent is told to obey it and to tell you that the partner did not run. No hook reads that line: it is as strong as any other instruction to the agent. |
 
 If Claude Code itself denies the command (a permission rule or auto mode), no text of this plugin changes that:
 allow the command in your settings.

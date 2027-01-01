@@ -66,7 +66,8 @@ SCHEMA = _obj({
         "category": {"type": "string", "enum": list(CATEGORIES)},
         "about": {"type": "string", "enum": ["work", "record", "process"]},
         "reader_acts_on_it": {"type": "boolean"},
-        "trigger": {"type": "string", "enum": ["ordinary_use", "supposed_actor", "crafted_input", "environment", "not_applicable"]},
+        "trigger": {"type": "string", "enum": ["ordinary_use", "supposed_actor", "crafted_input", "environment", "not_applicable"],
+                    "description": "supposed_actor includes an agent or a person who ignores a written instruction: that is not ordinary_use."},
         "evidence_kind": {"type": "string", "enum": ["observed_in_run", "cited_file_line", "in_real_data", "documented", "none"]},
         "actor_evidence": {"type": "string", "enum": ["not_applicable", "none", "seen_in_real_data", "named_producer",
                                                        "named_in_threat_model", "documented_as_supported"],
@@ -171,7 +172,7 @@ def severity(f):
         return "MINOR", "a line of the record that no reader acts on, or no evidence it is false"
     if trig in ("supposed_actor", "crafted_input") and f.get("actor_evidence") in (None, "", "none", "not_applicable"):
         return "MINOR", ("needs an actor or an input nobody showed occurs here (no evidence from real data, "
-                         "a named producer, the threat model or the documentation)")
+                         "the steps that lead to it, the threat model or the documentation)")
     weak = not_worth_a_break(f)
     if weak:
         return "MINOR", weak

@@ -309,7 +309,7 @@ def c23(c):  # the prompt codex receives asks for the JSON answer and explains e
             "crafted_input", "environment", "reader_acts_on_it", "root:", "actor_evidence", "written_rule:", "stale_figure:",
             "pending_decision:", "claimed_value", "current_value", "criterion_still_met", "pending_decision_text",
             "governed_action_happened", "rule_exception:", "relation and previous:", "previous_id",
-            "evidence of the hole, not of the actor", "occurs_by,", "real_harm and harm", "harm_stopped and harm_stopped_by")
+            "evidence of the hole, not of the actor", "an agent that ignores a", "occurs_by,", "real_harm and harm", "harm_stopped and harm_stopped_by")
     return "prompt-ok" if all(k in t for k in keys) else "prompt-missing:" + ",".join(k for k in keys if k not in t)
 
 

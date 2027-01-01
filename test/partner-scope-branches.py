@@ -633,9 +633,6 @@ CASES = [
     ("60-read-paths-root", bad_config('{"adversary": {"read_paths": ["/"]}}'), "notrun"),
     ("61-read-paths-home", bad_config('{"adversary": {"read_paths": ["~"]}}'), "notrun"),
     ("62-read-paths-toolchain", bad_config('{"adversary": {"read_paths": ["/opt/tool"]}}'), "ran"),
-    ("63-project-turned-it-off", bad_config('{"adversary": {"backend": "subagent"}}'), "notrun"),
-    ("64-project-turned-it-on", bad_config('{"adversary": {"backend": "external"}}'), "ran"),
-    ("65-only-the-users-file-says-subagent", lambda c: (c.config("global", scope="repo", backend="subagent"), c.run())[1], "ran"),
     ("53-linked-worktree-of-files", linked_worktree, "notrun+files"),
     ("54-nested-repository", nested, "ran+said+absent"),
     ("40-real-codex", real, "copy git write scratch python"),
@@ -662,8 +659,6 @@ def run_all(plugin, only=None):
 
 SH, LIB = "hooks/external-adversary.sh", "hooks/lib/partner_scope.py"
 MUTATIONS = [
-    ("a project that turned it off is ignored", LIB, "            if off:", "            if False:", ("63",)),
-    ("any config turns it off", LIB, "    for p in _project_configs(run_from, repo):\n        v =", "    for p in _project_configs(run_from, repo) + [_global_config()]:\n        v =", ("65",)),
     ("the live check is ignored", SH, "*LEAK-*) _adv_not_run", "*LEAK-NEVER*) _adv_not_run", ("04",)),
     ("a sandbox that cannot start is accepted", SH, "    *) _adv_not_run \"codex could not", "    *) : \"codex could not", ("05",)),
     ("the scan is ignored", SH, 'if [ "$_ADV_RC" -ne 0 ]; then', 'if false; then', ("06", "12")),

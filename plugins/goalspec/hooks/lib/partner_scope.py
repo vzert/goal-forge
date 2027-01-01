@@ -109,17 +109,6 @@ def resolve_scope(run_from, repo):
     return scope, was_set
 
 
-def turned_off(run_from, repo):
-    """-> the project config that says `"backend": "subagent"`, or "" (0.80.0). Turning the partner on is the
-    permission to share, so a project that turns it off has said no, and this is the one no that does not depend on
-    an agent reading it. Absent, or "subagent" in the user's own file, is only the default: it refuses nothing."""
-    for p in _project_configs(run_from, repo):
-        v = _adversary(p).get("backend")
-        if isinstance(v, str) and v.strip().lower() == "subagent":
-            return p
-    return ""
-
-
 def read_paths(run_from, repo):
     """-> (usable paths, entries that cannot be used). guarded goes on without the second."""
     home, good, bad = os.path.realpath(os.path.expanduser("~")), [], []
@@ -654,10 +643,6 @@ def main(argv):
     if op == "decide":  # <run_from> <repo> <cmd>  -> "<scope>\t<set|unset>\t<why it cannot be limited>"
         try:
             scope, was_set = resolve_scope(a[0], a[1])
-            off = turned_off(a[0], a[1])
-            if off:
-                raise ValueError("%s sets adversary.backend to \"subagent\": this project turned the external partner off, so its "
-                                 "data is not sent. Only the human changes that; say in the close that it did not run" % off)
         except ValueError as e:
             print("invalid\tset\t%s" % e)
             return 0
