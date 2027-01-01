@@ -278,7 +278,7 @@ def foreign_run_dir(plugin, plant):
     return "%s|%s|%s" % (written, "noted" if note else "no-note", out)
 
 
-def switch(plugin, seq, via="remind", backend="external", ext=None, cap=None, unrecorded=False, spawn_cwd=None):
+def switch(plugin, seq, via="remind", backend="external", ext=None, cap=None, unrecorded=False, agents=None, quoted=False):
     """The notice of two breaks in a row (0.80.0). seq: what each subagent round returned, in order."""
     d = tempfile.mkdtemp(prefix="hbv-sw-")
     os.makedirs(os.path.join(d, "home", ".claude"))
@@ -287,10 +287,10 @@ def switch(plugin, seq, via="remind", backend="external", ext=None, cap=None, un
         adv["max_external_rounds"] = cap
     with open(os.path.join(d, "home", ".claude", "goal.config.json"), "w") as fh:
         json.dump({"adversary": adv}, fh)
-    parent = jsonl(d, "parent", [])
+    parent = jsonl(d, "parent", [said(HOLD, FUTURE)] if quoted else [])
     for i, v in enumerate(seq):
         rep = MODEL + "\n- x\n" + (HOLD if v == "hold" else BREAK)
-        agent = "a%d" % i
+        agent = agents[i] if agents else "a%d" % i
         if unrecorded and i == len(seq) - 1:      # the idle race: the report is on disk, the record is not
             sd = os.path.join(d, "parent", "subagents")
             os.makedirs(sd)
@@ -431,6 +431,9 @@ CASES = [
     ("68-external-round-before-does-not", lambda p: switch(p, BB, ext=[PAST]), "due+human"),
     ("69-external-cap-used-says-nothing", lambda p: switch(p, BB, ext=[PAST], cap=1), "-"),
     ("70-tenth-break-still-said", lambda p: switch(p, BB * 5), "due+human"),
+    ("72-one-agent-that-starts-again-is-one-round", lambda p: switch(p, BB, agents=("a0", "a0"), via="spawn"), "-"),
+    ("73-then-a-second-agent-breaks", lambda p: switch(p, BB + ("break",), agents=("a0", "a0", "a1")), "due+human"),
+    ("74-late-breaks-do-not-pass-a-newer-hold", lambda p: switch(p, BB + ("hold",), quoted=True), "-"),
     ("71-one-break-spawn-keeps-the-old-reminder", lambda p: switch(p, BB[:1], via="spawn"), "-"),
 ]
 
@@ -438,6 +441,7 @@ HOOK = HOOK_REL
 SW = os.path.join("hooks", "lib", "switch_notice.py")
 MUTATIONS = [
     ("switch said at one break", SW, "if n < 2 or", "if n < 1 or"),
+    ("switch counts an agent that starts again twice", SW, '(agent is None or r.get("agent") != agent)', "1"),
     ("switch said with external off", SW, 'backend(cwd) != "external"', "False"),
     ("switch ignores the cap", SW, 'or not external_review.cap(session_id, cwd or ".", "")[0]', ""),
     ("switch ignores the last external round", SW, "< int(since)", "< 0"),

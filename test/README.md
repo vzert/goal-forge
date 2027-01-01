@@ -1241,9 +1241,9 @@ by its kind: empty, no verdict line, the placeholder of the template, or a line 
 (cases 06 and 36-47). A record is dropped if the adversary wrote anything after the stop that made
 it (resumed, cases 45-46), and the scan of a just-written report takes it only from a
 SubagentHandback call that is the last thing the adversary wrote, so a running or resumed
-adversary stays silent (cases 40, 44 and 47). Since 0.80.0 (issue #20) cases 60-71 cover
+adversary stays silent (cases 40, 44 and 47). Since 0.80.0 (issue #20) cases 60-74 cover
 `hooks/lib/switch_notice.py`, the notice of two breaks in a row, in the three hooks that print it: this one,
-`remind-quote-verdict.sh` and `route-external-adversary.sh`. 58 cases, hermetic
+`remind-quote-verdict.sh` and `route-external-adversary.sh`. 61 cases, hermetic
 (synthetic transcripts, a per-case `TMPDIR`, `XDG_STATE_HOME` and `HOME`): the reminding ones (hand-back call, last-text fallback,
 bare type, break with its note, a resumed adversary's latest report, two adversaries, a missing
 model line, an identical line quoted only BEFORE the record), the silent ones (other or look-alike
@@ -1255,7 +1255,7 @@ python3 test/handback-verdict-branches.py
 python3 test/handback-verdict-branches.py --selftest
 ```
 
-New in 0.46.8, so `--selftest` copies the plugin and applies 46 mutations (0.80.0 added ten of the notice; 0.62.0 added five of
+New in 0.46.8, so `--selftest` copies the plugin and applies 47 mutations (0.80.0 added eleven of the notice; 0.62.0 added five of
 `run_dir.py` and cases 34-35, a wrong-mode or symlinked run directory, never used and never read) (type check dropped or
 made a substring, `record` printing, the record not consumed, the quoted check or its time bound
 dropped, text preferred over the hand-back call, the session left out of the key, no per-agent

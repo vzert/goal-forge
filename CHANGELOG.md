@@ -30,7 +30,7 @@ version bump are never delivered to already-installed users.
   adversaries. Naming who would cause it is no longer enough: it takes the record where it is seen, or the ordinary
   steps that lead to it, and a harm to someone. What the threat model, a criterion or the documentation names counts as
   before. A claim or a criterion that does not name the case is not failed by it alone: 55 of the 56 real findings below cite a criterion.
-  An agent that ignores a written instruction is a supposed actor too: "no hook enforces this" needs a case where it was ignored.
+  An agent that ignores a written instruction is a supposed actor too: "no hook enforces this" needs the same proof.
 - **A hole whose harm something existing already stops is MINOR**, in ordinary use too, except when a claim
   is false, or a criterion fails, in ordinary use or on a case it names. The case reported: a voter taps an old retry button and the city's service refuses the second vote.
   - With `codex exec` the hook decides it from new fields of the JSON answer (`occurs_by`, `real_harm`, `harm`,

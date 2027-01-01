@@ -462,8 +462,7 @@ against concurrent changes; a general "safe" is not that line). Otherwise it is 
 and say which of (a) to (d) you checked. An ordinary failure the operator meets without anyone
 acting against them (a dropped connection, a timeout, a full disk, the mistyped value of the operator)
 is not a supposed actor and counts as before. An agent or a person who ignores a written instruction IS a
-supposed actor (0.80.0): "no hook enforces this rule" blocks only with a case where it was ignored, or
-when the work claims that something enforces it. This does not touch the negative-claim rule: a claim
+supposed actor (0.80.0): "no hook enforces this rule" counts only by the same four tests. This does not touch the negative-claim rule: a claim
 that only some can do a thing, or that nothing else uses it, still needs its option surface audited,
 and an unaudited surface counts.
 UNDER (a) OR (b) IT MUST ALSO DO HARM THAT NOTHING EXISTING STOPS (0.80.0), for the built input and the

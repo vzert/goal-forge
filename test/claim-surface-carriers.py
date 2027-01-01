@@ -805,7 +805,7 @@ def main():
             "logs, history or transcripts", "ordinary steps by which someone acts that way in normal use", "names that actor",
             'a general "safe" is not that line')))
         check("actor:%s-ordinary-failure-counts" % name, "ordinary failure the operator meets" in t)
-        check("actor:%s-ignored-instruction-is-supposed" % name, "ignores a written instruction" in t and "blocks only with a case where it was ignored" in t)
+        check("actor:%s-ignored-instruction-is-supposed" % name, "ignores a written instruction" in t and "counts only by the same four tests" in t)
         check("actor:%s-negative-claim-untouched" % name, "does not touch the negative-claim rule" in t)
     check("actor:skill-step6", "counts only when that actor can really act" in fs_
           and "negative-claim rule is unchanged" in fs_)
