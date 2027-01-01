@@ -26,6 +26,8 @@ version bump are never delivered to already-installed users.
   again, because the project holds personal data. A written ban of the user or the project still stops it, and a round
   that was due and did not run is always said. The setup guide says where the data goes (with codex, to OpenAI), that
   the global setting covers every project, and how to narrow it or turn it off in one.
+  - **`"backend": "subagent"` in a project's own config is now a stop the hook enforces** (`NOT RUN`), also after two
+    breaks. Before, the partner still ran if an agent called it. A ban written in `CLAUDE.md` is an instruction: no hook reads it.
 - **A case the adversary built, or one that needs an actor it supposed, blocks only with proof and harm**, for both
   adversaries. Naming who would cause it is no longer enough: it takes the record where it is seen, or the ordinary
   steps that lead to it, and a harm to someone. What the threat model, a criterion or the documentation names counts as
