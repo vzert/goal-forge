@@ -1178,6 +1178,9 @@ record is an hour old), one of the two naming no tree (93), prompts the gate can
 either tree (100-103), and a break that finishes after the hold, which blocks both (104). Against 0.77.2's
 two files 85, 86, 89, 90, 91, 94 and 96-103 fail; 92, 93, 95 and 104 are controls.
 
+Since 0.79.0, 105 cases and 74 mutations: called by a relative path, the hook keeps its own libraries when it moves to
+a held worktree that carries a copy of the plugin (105).
+
 
 ## `partner-scope-branches.py` — what the external partner can read (0.74.0, 0.75.0)
 

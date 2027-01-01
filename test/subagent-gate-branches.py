@@ -697,6 +697,22 @@ def c60(c):  # codex round, 0.68.4: after RUN-IN the round cap is the project's,
     return first + "," + second + ("+version" if "[goalspec " in c.last_out else "")
 
 
+def c105(c):  # 0.79.0: called by a relative path, the hook keeps its own libraries after RUN-IN moves it
+    with open(os.path.join(c.repo, ".git", "info", "exclude"), "a") as fh:
+        fh.write("/plug/\n")
+    shutil.copytree(c.plugin, os.path.join(c.repo, "plug"))
+    wt = worktree(c, "wt", "x = 'wt'\n")
+    lib, mark = os.path.join(wt, "plug", "hooks", "lib"), os.path.join(c.tmp, "loaded")
+    os.makedirs(lib)
+    for n in ("external_review", "partner_scope", "run_capped"):
+        with open(os.path.join(lib, n + ".py"), "w") as fh:
+            fh.write("open(%r, 'a').write('%s ')\n" % (mark, n))
+    c.subagent(H, cwd=wt)
+    c.plugin = "./plug"
+    got = c.partner(show=True)
+    return got + ("+loaded the reviewed tree's" if os.path.exists(mark) else "")
+
+
 def c40(c):  # an edit BEFORE the round does not make a change during it this session's
     c.transcript(("Edit", {"file_path": os.path.join(c.repo, "memory", "sessions", "other.md"),
                            "old_string": "a", "new_string": "b"}), ago=3600)
@@ -1203,6 +1219,7 @@ CASES = [
     ("102-start-cut-recorded-before-the-rail", lambda c: c97(c, cut="B"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
     ("103-start-cut-at-its-own-before-the-rail", lambda c: c97(c, cut="A"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
     ("104-break-finishes-after-the-hold", lambda c: c89(c, ends=("A", "B")), "A:block B:block own:block"),
+    ("105-relative-path-keeps-its-libraries", c105, "run-in:x = 'wt'"),
     ("99-clones-recorded-before-the-rail", lambda c: c97(c, c85), "A:run B:block own:run"),
     ("98-the-same-other-order", lambda c: c97(c, first="B"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
 ]
@@ -1271,6 +1288,7 @@ MUTATIONS = [
     ("brace group hides cd", GATE_REL, '        while i < len(words) and words[i] in ("{", "}", "!",',
      '        while i < len(words) and words[i] in ("}", "!",'),
     ("cap read where RUN-IN moved", EXT_REL, 'cap "$RUN_FROM" "$REVIEW_REPO"', 'cap "$(pwd)" "$REVIEW_REPO"'),
+    ("own folder read again after the move", EXT_REL, '*) HOOK_DIR="$(pwd)/$(dirname "$0")" ;;', '*) HOOK_DIR=$(dirname "$0") ;;'),
     ("cap refusal names no version", EXT_REL, '      [ -f "$GATE_PY" ] && CAP_WHY="$CAP_WHY [$(', '      false && CAP_WHY="$CAP_WHY [$('),
     ("clone not recorded", WATCH_REL, "        ALSO_N=$((ALSO_N + 1))\n", "        ALSO=\"\"\n"),
     ("clone counts as an own tree", WATCH_REL, '= "$MINE" ]; then', '= "$MINE" ] && false; then'),

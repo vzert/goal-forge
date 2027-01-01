@@ -120,7 +120,14 @@ _adv_default_sandbox() {
 # names the goalspec version this session loaded (0.68.4). When the subagent held a worktree of
 # this repository or a repository nested in it, and not this one, the partner reviews that tree
 # (RUN-IN below): the executor need not run this from the tree the subagent reviewed.
-GATE_PY="$(dirname "$0")/lib/subagent_gate.py"
+# This hook's own folder, fixed before any cd below (0.79.0). Called by a relative path, `dirname "$0"`
+# was read again after RUN-IN had moved to the reviewed tree, so a tree that carries its own copy of
+# this plugin lent its libraries to the review of itself.
+case "$0" in
+  /*|[A-Za-z]:*) HOOK_DIR=$(dirname "$0") ;;
+  *) HOOK_DIR="$(pwd)/$(dirname "$0")" ;;
+esac
+GATE_PY="$HOOK_DIR/lib/subagent_gate.py"
 [ -f "$GATE_PY" ] || GATE_PY="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib/subagent_gate.py"
 # Where the executor ran this, before RUN-IN may move it: the round cap below reads the project's
 # config and counts the cycle's rounds there, wherever the partner reviews (codex round, 0.68.4).
@@ -162,7 +169,7 @@ fi
 # broke in a row with ever finer findings, and nothing stopped them. Once this goal-spec cycle has
 # used the rounds the human allowed (adversary.max_external_rounds, default 3; 0 = no cap), this
 # refuses and the human decides. hooks/lib/external_review.py has the rule and its limits. Fail-open.
-REVIEW_PY="$(dirname "$0")/lib/external_review.py"
+REVIEW_PY="$HOOK_DIR/lib/external_review.py"
 [ -f "$REVIEW_PY" ] || REVIEW_PY="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib/external_review.py"
 REVIEW_REPO=$RUN_FROM_REPO
 if [ -f "$REVIEW_PY" ]; then
@@ -188,7 +195,7 @@ PAYLOAD=$(cat)
 #     profiles or a host where its sandbox cannot start get a notice and run as before 0.74.0;
 #   * repo and files are walls the human asked for: there, no copy, a scan hit or a limit that does
 #     not hold mean NOT RUN, never a looser round and never a hold.
-SCOPE_PY="$(dirname "$0")/lib/partner_scope.py"
+SCOPE_PY="$HOOK_DIR/lib/partner_scope.py"
 [ -f "$SCOPE_PY" ] || SCOPE_PY="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib/partner_scope.py"
 _adv_not_run() {
   # $1 = one line of why; $2 = more lines, or empty.
@@ -1139,7 +1146,7 @@ set +e
 # With no runnable interpreter, or a value that is not a whole number, it runs uncapped, as before.
 ADV_CAP="${GOAL_ADVERSARY_TIMEOUT:-1800}"
 ADV_CAPPED=0
-RUN_CAPPED_PY="$(dirname "$0")/lib/run_capped.py"
+RUN_CAPPED_PY="$HOOK_DIR/lib/run_capped.py"
 if ! printf '%s' "$ADV_CAP" | grep -qE '^[0-9]+$'; then
   echo "external-adversary: GOAL_ADVERSARY_TIMEOUT='$ADV_CAP' is not a whole number of seconds — the partner runs with no time cap." >&2
   ADV_CAP=0

@@ -14,6 +14,9 @@ version bump are never delivered to already-installed users.
   root an earlier round had raised was lowered to MINOR unless it brought a new failing scenario, so the same defect
   reported again could end in a `hold`. A repeated root is now judged like any other finding. Over one month on one
   machine (176 goal-spec cycles) the old rule lowers 4 findings and turns one round into a hold.
+- **`external-adversary.sh` called by a relative path keeps its own libraries.** When it moved to another tree the
+  subagent had held, and that tree carried a copy of this plugin, it loaded that copy. The absolute path the method
+  gives was never affected.
 
 ### Added
 
