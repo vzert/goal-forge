@@ -1414,10 +1414,76 @@ MUTATIONS = [
 ]
 
 
-def suite(plugin, first_miss=False):
+# case -> the mutations it catches. The selftest tries that case first: in list order a mutation that only a late
+# case catches costs a hundred cases, and the run passed the 30-minute cap of temp-leak-check.py on macOS CI again
+# (0.79.1, 78 mutations by 112 cases). Only an order: a mutation its case misses, or one not listed, runs them all.
+TRY_FIRST = {
+    "01": ["gate always runs", "hook ignores the gate"],
+    "02": ["record never called"],
+    "03": ["hash is HEAD's tree"],
+    "06": ["streak of one switches", "full line does not supersede pending"],
+    "11": ["off switch ignored"],
+    "13": ["malformed recorded as break"],
+    "14": ["repo membership not checked"],
+    "16": ["checkpoint counts as a change"],
+    "17": ["start hash ignored", "start never recorded"],
+    "19": ["unhashable blocks for good"],
+    "20": ["other writer never attributed", "other-writer notice dropped"],
+    "21": ["own writes ignored"],
+    "23": ["git rewrite not counted", "entry cwd ignored"],
+    "24": ["hold time ignored"],
+    "25": ["subagent transcripts skipped"],
+    "29": ["current content unhashable crashes"],
+    "33": ["failed edits counted"],
+    "34": ["heredoc not stripped", "quoted not stripped"],
+    "35": ["during-round never attributed", "during-round notice dropped"],
+    "36": ["during-round own writes ignored"],
+    "38": ["round start time ignored", "old start record attributed"],
+    "41": ["hash stores objects in the repo"],
+    "42": ["verdict not written before hashing", "cut hold blocks"],
+    "45": ["nested repository not added"],
+    "46": ["held tree never moved to", "hook ignores the held tree"],
+    "48": ["nested-inside message dropped"],
+    "49": ["ambiguous held trees pick one"],
+    "50": ["git target ignored"],
+    "51": ["cd ignored"],
+    "53": ["assignment ignored", "quoted directory text dropped"],
+    "54": ["unresolved git dir counted"],
+    "56": ["version note dropped"],
+    "57": ["toplevel substitution unread"],
+    "59": ["brace group hides cd"],
+    "60": ["cap read where RUN-IN moved", "cap refusal names no version"],
+    "61": ["clone not recorded", "clone lost at stop", "whose trees they are not said"],
+    "63": ["clone counts as an own tree"],
+    "64": ["clone judged on the own trees"],
+    "65": ["clone moved during round ignored"],
+    "70": ["config dir recorded", "repo inside config dir recorded"],
+    "71": ["reminder written after the clones", "cut clone record not told", "clone hashed before the own record"],
+    "73": ["resumed agent forgets the clone", "resumed agent takes the record waiting"],
+    "75": ["older hold on a clone reused"],
+    "77": ["resumed agent keeps a removed tree"],
+    "78": ["missing clone held"],
+    "80": ["clone judged before the held tree"],
+    "87": ["spawn records share a temp file"],
+    "93": ["a spawn that names no tree leaves no record"],
+    "94": ["hold counted for another prompt's worktree", "unreadable prompt takes every tree"],
+    "95": ["a record never expires"],
+    "96": ["records of one prompt share a file", "own record left behind"],
+    "99": ["hold counted for another prompt's clone"],
+    "100": ["a cut start is reported"],
+    "105": ["own folder read again after the move"],
+    "106": ["resumed agent forgets the worktree"],
+    "109": ["session that moved not measured"],
+    "111": ["worktree the session was in dropped"],
+    "112": ["nested repository it was in dropped"],
+}
+
+
+def suite(plugin, first_miss=False, first=None):
     """-> (name, want, got) per case. first_miss=True (the selftest): stop at the first case whose
     outcome differs, since one is enough to catch a mutation. With 47 mutations by 60 full runs
-    the selftest passed the 30-minute cap of temp-leak-check.py on macOS CI (0.68.4)."""
+    the selftest passed the 30-minute cap of temp-leak-check.py on macOS CI (0.68.4).
+    first: the number of the case to run before the others."""
     rows = []
     # Windows has no mode bits: a chmod 000 file is still readable there. Shown, never dropped.
     nt_skip = {"19": "mode bits", "29": "mode bits", "42": "a bash git on PATH",
@@ -1425,7 +1491,7 @@ def suite(plugin, first_miss=False):
                "71": "a bash git on PATH", "87": "a bash grep on PATH", "88": "a bash grep on PATH",
                "100": "a bash git on PATH", "101": "a bash git on PATH", "102": "a bash git on PATH",
                "103": "a bash git on PATH"} if os.name == "nt" else {}
-    for name, fn, want in CASES:
+    for name, fn, want in sorted(CASES, key=lambda c: c[0].split("-")[0] != first):
         num = name.split("-")[0]
         if num in nt_skip:
             rows.append((name, "skipped (windows): " + nt_skip[num], "skipped (windows): " + nt_skip[num]))
@@ -1446,6 +1512,7 @@ def suite(plugin, first_miss=False):
 def main():
     if "--selftest" in sys.argv:
         failed = []
+        first = {desc: num for num, descs in TRY_FIRST.items() for desc in descs}
 
         def one(mutation):
             # -> (description, the first case that caught it, or None; or "TARGET NOT FOUND")
@@ -1459,7 +1526,7 @@ def main():
                 if old not in s:
                     return desc, "TARGET NOT FOUND"
                 open(f, "w", encoding="utf-8").write(s.replace(old, new, 1))
-                caught = [n for n, want, got in suite(mp, first_miss=True) if want != got]
+                caught = [n for n, want, got in suite(mp, first_miss=True, first=first.get(desc)) if want != got]
                 return desc, caught[0] if caught else None
             finally:
                 shutil.rmtree(d, ignore_errors=True)
