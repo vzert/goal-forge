@@ -1078,6 +1078,30 @@ def c109(c):  # the prompt named only the main checkout, the session moved to a 
     return c.partner(cwd=wt, show=True) + "," + c.partner(show=True)
 
 
+def left(c, tree, main):
+    """Spawned from inside `tree`, the only one its prompt names; the session goes back to `main`, fixes the work and
+    resumes the agent. Run from main and from the tree, and again after an edit that follows the second hold."""
+    c.repo = tree
+    cloned(c, "Review %s/work.py" % tree, report=B)
+    c.repo = main
+    with open(os.path.join(tree, "work.py"), "w") as fh:
+        fh.write("x = 'fixed'\n")
+    resumed(c, tree)
+    out = c.partner(show=True) + "," + c.partner(cwd=tree, show=True)
+    own_edit(c, tree)
+    return out + "," + c.partner() + "," + c.partner(cwd=tree)
+
+
+def c111(c):  # adversary round, 0.79.1: the session was inside the worktree when it spawned the agent
+    return left(c, worktree(c, "wt", "x = 'wt'\n"), c.repo)
+
+
+def c112(c):  # the same with a repository nested in the project
+    with open(os.path.join(c.repo, ".gitignore"), "a") as fh:
+        fh.write("app/\n")
+    return left(c, make_repo(os.path.join(c.repo, "app"), "x = 'app'\n"), c.repo)
+
+
 def c110(c):
     """Two at once on worktrees; both start again after both first stops. Each keeps its own."""
     A, B_ = (worktree(c, n, "x = '%s'\n" % n) for n in "AB")
@@ -1277,6 +1301,8 @@ CASES = [
     ("108-worktree-edited-after-second-hold-blocks", c108, "block"),
     ("109-session-moved-since-runs-there", c109, "run,run-in:x = 'wt'"),
     ("110-two-at-once-both-started-again", c110, "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
+    ("111-spawned-inside-the-worktree-and-left", c111, "run-in:x = 'fixed',run,block,block"),
+    ("112-spawned-inside-a-nested-repo-and-left", c112, "run-in:x = 'fixed',run,block,block"),
     ("99-clones-recorded-before-the-rail", lambda c: c97(c, c85), "A:run B:block own:run"),
     ("98-the-same-other-order", lambda c: c97(c, first="B"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
 ]
@@ -1353,9 +1379,11 @@ MUTATIONS = [
     ("config dir recorded", WATCH_REL, '        case "$CFG/" in "$_real"/*) continue ;; esac\n', ""),
     ("repo inside config dir recorded", WATCH_REL, '        [ -n "$CFG" ] && case "$_real/" in "$CFG"/*) continue ;; esac\n', ""),
     ("resumed agent forgets the clone", WATCH_REL, '        "also own "*|"also done"|"") continue ;;', '        *) continue ;;'),
-    ("resumed agent forgets the worktree", WATCH_REL, '  printf \'%s\\n\' "cwd $REPO_ROOT" "$ROOTS" > "$SNAP_DIR/prompt-trees', '  false > "$SNAP_DIR/prompt-trees'),
+    ("resumed agent forgets the worktree", WATCH_REL, '"cwd $REPO_ROOT" "$ROOTS" >', '"cwd $REPO_ROOT" >'),
     ("resumed agent keeps a removed tree", WATCH_REL, '      *) [ "$(git -C "$_t" rev-parse --show-toplevel 2>/dev/null)" = "$_t" ] || continue', '      *)'),
-    ("session that moved not measured", WATCH_REL, '[ "$_t" = "$_was" ] || _other=1', '_other=1'),
+    ("session that moved not measured", WATCH_REL, '         [ "$_t" = "$_was" ] && [ -d', '         false && [ -d'),
+    ("worktree the session was in dropped", WATCH_REL, ' && [ -d "$_t/.git" ]', ""),
+    ("nested repository it was in dropped", WATCH_REL, ' && [ "$(_gs_common "$_t")" = "$(_gs_common "$REPO_ROOT")" ]', ""),
     ("hold counted for another prompt's clone", GATE_REL,
      "    named = _groups(_snapshot(snap, agent_id)).get(prompt_mark(transcript), ([], []))[1]\n",
      "    named = [r for g in _groups(_snapshot(snap, agent_id)).values() for r in g[1]]\n"),

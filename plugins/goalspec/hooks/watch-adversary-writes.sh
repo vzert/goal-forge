@@ -238,7 +238,8 @@ EOF_PATHS
   fi
   MARK=$(printf '%s' "$FIRST" | cut -f4)
   # Kept for the whole session: the record below goes once its agent has started (STARTED AGAIN at the top).
-  printf '%s\n' "cwd $REPO_ROOT" "$ROOTS" > "$SNAP_DIR/prompt-trees.$MARK" 2>/dev/null || true
+  printf '%s\n' "cwd $REPO_ROOT" "$ROOTS" > "$SNAP_DIR/prompt-tmp.$$" 2>/dev/null \
+    && mv -f "$SNAP_DIR/prompt-tmp.$$" "$SNAP_DIR/prompt-trees.$MARK" 2>/dev/null
   # Written aside and moved: a start never reads half a record. The temp name is this process's own.
   printf '%s\n' "also for $MARK" "$ROOTS" "$ALSO" | grep . > "$SNAP_DIR/target-tmp.$$" 2>/dev/null \
     && mv -f "$SNAP_DIR/target-tmp.$$" "$TARGETS.$MARK.$$" 2>/dev/null
@@ -367,8 +368,9 @@ _gs_done() {
 }
 
 # The trees of this session's repository that a prompt ($1, its hash) named and that are still there, one per line.
-# When it named none but the tree the session was in then, the one it is in now, as before 0.79.1: a prompt often
-# names a file there in passing, and the session may have moved to a worktree since.
+# When it named none, the one the session is in now. The same when it named only the main checkout the session was
+# in then and the session has moved to a worktree of it since, as before 0.79.1: prompts name files of the main
+# checkout in passing (the goal-spec, memory/). A worktree, or another repository, is never dropped for that.
 _gs_prompt_trees() {
   _was="" _named="" _other=""
   while IFS= read -r _t; do
@@ -376,7 +378,7 @@ _gs_prompt_trees() {
       "") ;;
       "cwd "*) _was=${_t#cwd } ;;
       *) [ "$(git -C "$_t" rev-parse --show-toplevel 2>/dev/null)" = "$_t" ] || continue
-         [ "$_t" = "$_was" ] || _other=1
+         [ "$_t" = "$_was" ] && [ -d "$_t/.git" ] && [ "$(_gs_common "$_t")" = "$(_gs_common "$REPO_ROOT")" ] || _other=1
          _named="${_named:+$_named
 }$_t" ;;
     esac

@@ -16,7 +16,9 @@ version bump are never delivered to already-installed users.
   from there, or from the main checkout, the external partner was started on the main checkout, and an edit of the
   worktree after that hold did not stop it. Seen on 2026-12-31: the partner read the right tree only because its prompt named it.
   - Now what each prompt named is kept for the session, and a round that starts again reads it back. A worktree removed since is left out.
-  - As before, when the prompt named no other tree than the one the session was in, the one it is in now is measured.
+  - As before, the tree the session is in now is measured when the prompt named none, and when it named only the main
+    checkout the session was in and the session has moved to a worktree of it since.
+  - As after a first round, a later edit of the main checkout no longer stops the partner when the prompt named only a worktree.
   - Not covered: a worktree named only in the message that resumes the agent, and an agent spawned before the update.
 
 ## [0.79.0] - 2026-12-31
