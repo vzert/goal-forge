@@ -180,8 +180,8 @@ def c01(c):  # an ordinary-use defect of the work counts, even with no evidence 
     return out(c.run(ANS(F(evidence_kind="none", evidence=""))))
 
 
-def c02(c):  # a supposed actor with no evidence is MINOR: the round holds
-    return out(c.run(ANS(F(trigger="supposed_actor", evidence_kind="none", evidence=""))))
+def c02(c):  # a supposed actor with no evidence is MINOR, steps and harm written or not: the round holds
+    return out(c.run(ANS(F(trigger="supposed_actor", evidence_kind="none", evidence="", occurs_by=STEPS))))
 
 
 def c03(c):  # a supposed actor seen in the real data counts
@@ -315,7 +315,7 @@ def c23(c):  # the prompt codex receives asks for the JSON answer and explains e
 
 def c24(c):  # the vulnerable line cited as evidence is not evidence of the actor (codex, 2026-10-22)
     return out(c.run(ANS(F(trigger="supposed_actor", category="unsafe", evidence_kind="cited_file_line",
-                           evidence="1-pre.ps1:91 excludes claude-9064-*", actor_evidence="none"))))
+                           evidence="1-pre.ps1:91 excludes claude-9064-*", actor_evidence="none", occurs_by=STEPS))))
 
 
 def c25(c):  # a self-report that already carries the marker name is printed once
