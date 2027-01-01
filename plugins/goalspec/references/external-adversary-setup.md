@@ -46,8 +46,8 @@ round cap still reads the config of the project the hook was run from, and count
 another repository is reviewed when the subagent's prompt named an absolute path in it and the hook is run
 from it (0.77.2; up to 3 per round, the path with no spaces, never one that holds Claude Code's config
 directory or is inside it; an agent that starts again, resumed with a message or by its own background work, keeps the ones its prompt named,
-and since 0.79.1 the worktrees too, but when its prompt named only the main checkout and the session has moved to a
-worktree of it since, that worktree is the one held). Its
+and since 0.79.1 the worktrees too, but when its prompt named only the main checkout, the session was in that checkout
+when it spawned the agent, and it has moved to a worktree of it since, that worktree is the one held). Its
 own content decides, and it counts only where the hook would otherwise answer that the hold is of another
 repository: a held worktree or nested repository goes first. Several adversaries
 spawned in one message are each held to the trees of their own prompt (0.77.3), and the round that finishes last
