@@ -400,6 +400,17 @@ if breaks:
     msg += ("\n\nA break is among them: quote it too -- the gate reads it -- and address its findings "
             "before you close.")
 msg += bad
-print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": msg}}))
+out = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": msg}}
+if breaks:
+    try:  # two breaks in a row: the external partner is due (0.80.0, hooks/lib/switch_notice.py)
+        import switch_notice
+        due = switch_notice.notice(sid, data.get("cwd") or "", [(r.get("agent") or "", r["verdict"], r.get("rts") or "")
+                                                                for r in pending])
+        if due:
+            out["hookSpecificOutput"]["additionalContext"] = msg + "\n\n" + due[0]
+            out["systemMessage"] = due[1]
+    except Exception:
+        pass
+print(json.dumps(out))
 ' 2>/dev/null
 exit 0

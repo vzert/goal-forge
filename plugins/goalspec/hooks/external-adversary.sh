@@ -437,8 +437,9 @@ because their blocking findings looked mostly like edge cases (a selected sample
 breaks): 52 rested on an input only the adversary had built, and in 28 the same root came back in
 the next round as a new variant. So a hole whose triggering input you constructed
 counts as BLOCKING only when at least one of these holds: (a) you find that input, or one of its
-class, in the real data, logs, transcripts or repository; (b) you name the ordinary producer that
-would send it in normal use (a user, an agent, the code itself), not "someone could"; (c) a success
+class, in the real data, logs, transcripts or repository; (b) you write the ordinary steps that lead
+to it, one by one, from how the work is really used (a user, an agent, the code itself); naming an
+ordinary producer, or "someone could", is not enough (0.80.0); (c) a success
 criterion or the declared threat model names that input class, or the threat model covers deliberate
 evasion; (d) it breaks on an input the work documents as supported. Otherwise it is MINOR: quote the
 input and say which of (a) to (d) you checked. Once a root claim has one BLOCKING finding, a further
@@ -454,8 +455,8 @@ sign it acts there, 7 were defects that cause harm or a false clean result in or
 14 repeated a root an earlier round had already raised. So a hole that needs an actor you supposed
 counts as BLOCKING only when at least one of these holds: (a) you find that actor at work, or its
 kind of action, in the real data, logs, history or transcripts (another login changing the same
-setting, a job that does it); (b) you name who acts that way in normal use, not "another admin
-could"; (c) a success criterion or the declared threat model names that actor, or the threat model
+setting, a job that does it); (b) you write the ordinary steps by which someone acts that way in normal use;
+naming who, or "another admin could", is not enough (0.80.0); (c) a success criterion or the declared threat model names that actor, or the threat model
 covers deliberate evasion; (d) the work states that it handles that actor (a line that it is safe
 against concurrent changes; a general "safe" is not that line). Otherwise it is MINOR: name the actor
 and say which of (a) to (d) you checked. An ordinary failure the operator meets without anyone
@@ -463,8 +464,16 @@ acting against them (a dropped connection, a timeout, a full disk, the mistyped 
 is not a supposed actor and counts as before. This does not touch the negative-claim rule: a claim
 that only some can do a thing, or that nothing else uses it, still needs its option surface audited,
 and an unaudited surface counts.
-If the goal-spec declares no threat model, nothing is outside it and a hole counts (the rule on built
-inputs above still applies). THE THREAT
+UNDER (a) OR (b) IT MUST ALSO DO HARM THAT NOTHING EXISTING STOPS (0.80.0), for the built input and the
+supposed actor alike. Say what goes wrong and for whom, and look for what already stops it: a later
+check, the service that receives it. A different message, an untidy row or a retry the next system
+refuses is MINOR. Reported 2027-01-01 by a user of a voting chatbot: someone who had voted could scroll
+back months and tap an old retry button; the steps are real, and the service of the city refuses the
+second vote, so there is nothing to fix. The harm half applies to a hole in ordinary use too: when it
+fails no success criterion and you can cite what already stops its harm, it is MINOR. It never lowers a
+false claim or a failed criterion, and a harm you did not check is not a harm that is stopped.
+If the goal-spec declares no threat model, nothing is outside it and a hole counts (the rules on built
+inputs, supposed actors and harm above still apply). THE THREAT
 MODEL IS FIXED WHEN THE SPEC IS WRITTEN AND ONLY GROWS: test the declared line against what the user
 actually asked, and a line narrower than that ask, or one written or narrowed after a finding, is
 itself a BLOCKING finding. When you cannot
@@ -600,9 +609,18 @@ evidence_kind and evidence: what shows it occurs here -- observed_in_run (a comm
 output), cited_file_line, in_real_data (logs, history, transcripts), documented, or none. For a
 supposed actor or a crafted input, say in actor_evidence what shows that the actor or the input
 occurs here: seen_in_real_data (logs, history, transcripts show it), named_producer (who sends it in
-normal use), named_in_threat_model, documented_as_supported, or none. A line of the code that has the
+normal use), named_in_threat_model (the threat model or a success criterion names it),
+documented_as_supported, or none. A line of the code that has the
 hole is evidence of the hole, not of the actor: then actor_evidence is none. Use not_applicable for
 any other trigger.
+occurs_by, for those two triggers: the record where it is seen, or the ordinary steps, one by one, that
+lead to it from real use; empty when you can give neither. Do not write steps you would not expect anyone
+to take.
+real_harm and harm, for every finding about the work: what goes wrong and for whom if it happens. no when
+it is only a different message, an untidy row, or a retry the next system refuses.
+harm_stopped and harm_stopped_by: yes only when you found something that already exists and stops that
+harm, and then name it with its file and line, output or document; no when you looked and found none;
+not_checked when you did not look.
 repro: the command or steps that show it. root: a short kebab-case name of the root cause, the same
 words each time you meet the same root.
 written_rule: the severity rule above that makes this finding MINOR, when one of these two does.

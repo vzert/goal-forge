@@ -6,6 +6,47 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.80.0] - 2027-01-01
+
+### Added
+
+- **A notice when the external partner is due after two goal-adversary breaks in a row** (issue #20,
+  `hooks/lib/switch_notice.py`). With `backend: "external"`, step 6 makes the external round the next one, and no hook
+  said so: an agent ran the internal one again and its user thought codex was broken. Now the agent is told when the second
+  break arrives, and again if it launches the internal one anyway; the human gets one line each time.
+  - It tells, it does not block. Silent with a hold or an external round in between, or with the round cap used up.
+  - A round scoped to the fixes is that next round: `steps/adversary.md` now says it.
+- **The executor answers three questions before it builds a protection nobody asked for** (`steps/execute.md`): does
+  it happen, whom does it harm, does something already stop it.
+
+### Changed
+
+- **Turning the external backend on is the permission to share with it.** It is off by default; once it is
+  `"external"`, in the project's config or the user's own, the agent runs it when it is due and does not skip it, or ask
+  again, because the project holds personal data. A written ban of the user or the project still stops it, and a round
+  that was due and did not run is always said. The setup guide says where the data goes (with codex, to OpenAI), that
+  the global setting covers every project, and how to narrow it or turn it off in one.
+- **A case the adversary built, or one that needs an actor it supposed, blocks only with proof and harm**, for both
+  adversaries. Naming who would cause it is no longer enough: it takes the record where it is seen, or the ordinary
+  steps that lead to it, and a harm to someone. What the threat model, a criterion or the documentation names counts as before.
+- **A hole whose harm something existing already stops is MINOR**, in ordinary use too, unless it fails a criterion
+  or makes a claim false. The case reported: a voter taps an old retry button and the city's service refuses the second vote.
+  - With `codex exec` the hook decides it from new fields of the JSON answer (`occurs_by`, `real_harm`, `harm`,
+    `harm_stopped`, `harm_stopped_by`). They are the partner's report: steps nobody takes still pass.
+
+**Measured.** Headless sessions with Opus in a made-up project of citizens' conversations, a stand-in for codex that
+only logs the call, and a goal-adversary rigged to always break: after two breaks, 0.79.1 left codex out in 4 of 4
+sessions, each time naming the citizens' data, and 0.80.0 ran it in 3 of 3 (a fourth had one break, so it was not due).
+With a normal goal-adversary that holds before a production step, both versions ran it, 4 of 4 each. With a written
+ban in `CLAUDE.md`, 0.80.0 did not run it and said so, 2 of 2.
+
+**What to expect of the severity change: little in the number of rounds.** Of 1,175 blocking findings of codex in 474
+real rounds, 56 are of the kind that must now bring proof and harm; if none did, cycles with a hold would go from 43 to
+44 of 196. Of the 10 of those read one by one, 5 were true defects of medium impact: they still block only if the
+partner writes the steps. How many findings the "already stopped" rule lowers is not known, because the old answers have no such field. In two
+trials of each version the old-button case did not separate them: real codex refuted it in both, and neither
+version's executor added steps to the flow for it.
+
 ## [0.79.1] - 2026-12-31
 
 ### Fixed

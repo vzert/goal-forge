@@ -1,6 +1,6 @@
 # External adversary setup — "the partner reviews, never the host"
 
-**Contents**: [When to use which](#when-to-use-which) · [Enabling the external backend](#enabling-the-external-backend) · [Contract](#contract) · [Safety rails](#safety-rails)
+**Contents**: [When to use which](#when-to-use-which) · [Enabling the external backend](#enabling-the-external-backend) · [Turning it on is the permission to share](#turning-it-on-is-the-permission-to-share) · [Contract](#contract) · [Safety rails](#safety-rails)
 
 By default the adversary is a `goal-adversary` **subagent**: fresh context — it hasn't seen your
 reasoning, so it can't inherit your conversation's blind spots. Since 0.5.0 the executor also spawns
@@ -81,7 +81,7 @@ what triggers it (`trigger`: ordinary_use, supposed_actor, crafted_input, enviro
 evidence it has, its repro and the name of its root. The hook, not the model, then decides
 BLOCKING or MINOR (`hooks/lib/external_review.py`) and writes the same `[ADVERSARY-VERDICT: ...]`
 line as before. An ordinary-use defect of the work counts even when it could not be confirmed; a
-supposed actor or a crafted input counts only with evidence that it occurs (`actor_evidence`; a cited line of the vulnerable code is evidence of the hole, not of the actor); the verifier's own
+supposed actor or a crafted input counts only with evidence that it occurs (`actor_evidence`; a cited line of the vulnerable code is evidence of the hole, not of the actor), and since 0.80.0 only with the ordinary steps or the record that show it (`occurs_by`) and the harm it does (`real_harm`, `harm`), unless the threat model, a criterion or the documentation names it. A hole of any kind that fails no criterion and whose harm something existing already stops (`harm_stopped_by`) is MINOR; the verifier's own
 environment never counts. When the blocking count did not fall from one round of a cycle to the next, the hook prints `NOT CONVERGED`: stop and hand the decision to the human. After
 `adversary.max_external_rounds` rounds in one goal-spec cycle (default 3, `0` = no cap; a new
 `## Goal-spec` starts a new cycle) the partner does not run until the human raises it. Why: on one
@@ -170,6 +170,34 @@ had turned the cap off there.
 3. On a terminal run (and after two consecutive subagent breaks), `/goalspec` step 6 will then also run `hooks/external-adversary.sh`, which pipes the pointer payload +
    the adversary prompt to that command on stdin and expects the standard
    `[ADVERSARY-VERDICT: ...]` block back.
+
+## Turning it on is the permission to share
+
+The external backend is off by default. Setting `adversary.backend` to `"external"`, in a project's config or in
+your own `~/.claude/goal.config.json`, is your decision to send the company behind `external_cmd` what
+`adversary.scope` lets the partner read. Since 0.80.0 the method says so to the agent: it runs the partner when it
+is due and does not refuse, or ask again, because the project holds personal data. Before, no text said it, and a
+user's agent declined codex on its own judgement in a project with citizens' data, without telling them.
+
+**Know what you are turning on.** With `codex exec` the data goes to **OpenAI**, under the terms of the account codex
+is signed in with. That Anthropic already has the conversation changes nothing about that: it is another company.
+The `guarded` scope closes credential files, not personal data: names, IDs, messages and the session transcript can
+be read. The global setting covers **every** project you open, those of your clients included.
+
+| You want | Set |
+|---|---|
+| The partner in every project | `"backend": "external"` in `~/.claude/goal.config.json` |
+| Not in this project | `"backend": "subagent"` in its `.claude/goal.config.json` |
+| In this project, but only on the change | `"scope": "repo"` or `"files"` there |
+| To forbid it whatever the config says | a line in the project's `CLAUDE.md`, such as "this project's data must not be sent to third parties". The agent obeys it and tells you it did not run. |
+
+If Claude Code itself denies the command (a permission rule or auto mode), no text of this plugin changes that:
+allow the command in your settings.
+
+**When it is due and has not run, you are told.** After two goal-adversary breaks in a row with the external
+configured, a hook tells the agent that the external round is next and shows you one line; if the agent starts
+another internal round anyway, you see that too (`hooks/lib/switch_notice.py`). It tells, it does not block. It
+stays silent once the round cap is used up.
 
 ## What the partner can read
 

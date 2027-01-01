@@ -435,7 +435,7 @@ def main():
     check("example-config:backend-is-not-a-ceiling",
           "not a ceiling" in example)
     check("route-hook:says-it-cannot-see-streak-or-terminality",
-          "cannot see your streak or whether the run is terminal" in route_out)
+          "cannot see whether the run is terminal" in route_out)
 
     # --- 7f. Every run gets the adversary; external is ADDED on terminal (0.47.0) -------------
     # The rule changed from "terminal -> adversary (external instead of subagent when configured)"
@@ -795,14 +795,14 @@ def main():
         check("built:%s-rule" % name, "only when that input can really occur" in t.lower().replace("**", "")
               or "ONLY WHEN THAT INPUT CAN REALLY OCCUR" in t)
         check("built:%s-four-conditions" % name, all(k in t for k in (
-            "in the real data", "ordinary producer", "names that input class", "documents as supported")))
+            "in the real data", "ordinary steps that lead to it", "naming an ordinary producer", "names that input class", "documents as supported")))
         check("built:%s-variant-of-root-is-minor" % name, "variant of the same root is MINOR" in t)
         check("built:%s-narrows-count-not-probe" % name, "never what you probe or read" in t)
         check("built:%s-probe-real-inputs-first" % name, "First look in the real data" in t)
         # 0.68.0: a hole that needs an actor the adversary supposed counts only when that actor can act.
         check("actor:%s-rule" % name, "only when that actor can really act" in t.lower().replace("**", ""))
         check("actor:%s-four-conditions" % name, all(k in t for k in (
-            "logs, history or transcripts", "who acts that way in normal use", "names that actor",
+            "logs, history or transcripts", "ordinary steps by which someone acts that way in normal use", "names that actor",
             'a general "safe" is not that line')))
         check("actor:%s-ordinary-failure-counts" % name, "ordinary failure the operator meets" in t)
         check("actor:%s-negative-claim-untouched" % name, "does not touch the negative-claim rule" in t)
@@ -818,6 +818,21 @@ def main():
           and "GOAL_ADVERSARY_SCHEMA=0" in st_ and "adversary.max_external_rounds" in st_)
     check("struct:setup-fields-are-reports", "The fields are the model's report" in st_)
     check("struct:readme-cap", "adversary.max_external_rounds" in fl(readme))
+    # 0.80.0: real is not enough, it must harm; and turning the external on is the permission to share.
+    ex_ = fl(read(os.path.join(P, "skills", "goalspec", "steps", "execute.md")))
+    for name, t in (("agent", fa_), ("emitted", fe_)):
+        check("harm:%s-rule" % name, "must also do harm that nothing existing stops" in t.lower())
+        check("harm:%s-never-lowers-a-criterion" % name, "never lowers a false claim or a failed criterion" in t)
+        check("harm:%s-unchecked-is-not-stopped" % name, "a harm you did not check is not a harm that is stopped" in t)
+        check("harm:%s-old-producer-test-gone" % name, "you name the ordinary producer" not in t and "you name who acts that way" not in t)
+    check("harm:skill-step6", "must also do harm that nothing existing stops" in fs_)
+    check("harm:adversary-skill", "harms nobody, or whose harm something existing already stops" in fk_)
+    check("harm:readme", "harms nobody, or whose harm something existing already stops" in fl(readme))
+    check("harm:executor-rule", "Don't build for a case that does no harm" in ex_ and "Does something already stop it?" in ex_)
+    for name, t in (("skill", fs_), ("adversary-skill", fk_), ("setup", st_), ("route-hook", fl(route_out))):
+        check("share:%s-on-is-permission" % name, "permission" in t and "ban" in t.replace("forbid", "ban"))
+    check("share:skill-never-in-silence", "Never skip it in silence" in fs_)
+    check("share:setup-names-openai", "the data goes to OpenAI" in st_.replace("**", ""))
     check("built:skill-step6", "counts only when that input can really occur" in fs_)
     check("built:adversary-skill", "counts only when that input can really occur" in fk_)
     check("sev:agent-verdict-counts-blocking", "`break` if the total confirmed BLOCKING count" in agent)

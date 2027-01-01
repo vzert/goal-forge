@@ -363,18 +363,8 @@ def moved_by_other(session_id, since, hashes, store=None):
     return sorted(os.path.join(r, p) for r, ps in paths.items() for p in ps)
 
 
-def gate(session_id, cwd):
-    """-> (run: bool, reason: str)."""
-    if os.environ.get("GOAL_ADVERSARY_AFTER_SUBAGENT", "1") == "0":
-        return True, "off (GOAL_ADVERSARY_AFTER_SUBAGENT=0)"
-    if not session_id:
-        return True, "no session id"
-    here = repo_root(cwd)
-    if not here:
-        return True, "not in a git repository"
-    snap = run_dir.ensure(session_id, HOOK, here)
-    if not snap:
-        return True, "this session's state directory cannot be used"
+def read_rounds(snap):
+    """-> (the finished rounds, oldest first; what each agent held of another repository)."""
     rounds, foreign = [], {}
     path = os.path.join(snap, ROUNDS)
     if os.path.isfile(path):
@@ -399,6 +389,22 @@ def gate(session_id, cwd):
                             del rounds[i]
                             break
                 rounds.append(r)
+    return rounds, foreign
+
+
+def gate(session_id, cwd):
+    """-> (run: bool, reason: str)."""
+    if os.environ.get("GOAL_ADVERSARY_AFTER_SUBAGENT", "1") == "0":
+        return True, "off (GOAL_ADVERSARY_AFTER_SUBAGENT=0)"
+    if not session_id:
+        return True, "no session id"
+    here = repo_root(cwd)
+    if not here:
+        return True, "not in a git repository"
+    snap = run_dir.ensure(session_id, HOOK, here)
+    if not snap:
+        return True, "this session's state directory cannot be used"
+    rounds, foreign = read_rounds(snap)
     if not rounds:
         return False, ("no goal-adversary subagent round has finished in this session yet. Run the "
                        "subagent first; the external partner reviews the tree it held.")

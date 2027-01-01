@@ -26,7 +26,7 @@ A repeated root is judged like any other finding since 0.79.0. Until then it was
 failing scenario, so a defect nobody had fixed, reported again, turned a break into a hold.
 
 Declared limits: the fields are the model's report, and a model can fill them falsely (all
-`ordinary_use`); the evidence it gives is printed for the executor and the human to read. A written
+`ordinary_use`, or steps in `occurs_by` that nobody takes); the evidence it gives is printed for the executor and the human to read. A written
 rule (written_rule()) needs several fields that agree, each a separate question, so a wrong rule name over
 truthful fields lowers nothing; several wrong fields that agree do. `relation` is only printed and recorded. The fingerprint of a root
 (category + file + the root slug the model names) is only recorded, to measure repeats.
@@ -70,7 +70,12 @@ SCHEMA = _obj({
         "evidence_kind": {"type": "string", "enum": ["observed_in_run", "cited_file_line", "in_real_data", "documented", "none"]},
         "actor_evidence": {"type": "string", "enum": ["not_applicable", "none", "seen_in_real_data", "named_producer",
                                                        "named_in_threat_model", "documented_as_supported"],
-                           "description": "For a supposed actor or a crafted input only: what shows that actor or input occurs here. A line of the code that has the hole is not this."},
+                           "description": "For a supposed actor or a crafted input only: what shows that actor or input occurs here. A line of the code that has the hole is not this. named_in_threat_model: the threat model or a success criterion names it."},
+        "occurs_by": {"type": "string", "description": "For a supposed actor or a crafted input: the record where it is seen, or the ordinary steps, one by one, that lead to it from how the work is really used. Empty when you can give neither; naming who would do it is not enough."},
+        "real_harm": {"type": "string", "enum": list(YES_NO), "description": "yes: if it happens, someone loses something or gets a wrong result. no: only a different message, an untidy row, a retry the next system refuses."},
+        "harm": {"type": "string", "description": "What goes wrong and for whom if it happens. Empty when nothing does."},
+        "harm_stopped": {"type": "string", "enum": ["yes", "no", "not_checked"], "description": "yes: you found something that already exists and stops that harm (a later check, the service that receives it)."},
+        "harm_stopped_by": {"type": "string", "description": "That existing thing, with its file and line, output or document. Empty unless harm_stopped is yes."},
         "evidence": _S,
         "repro": _S,
         "file": _S,
@@ -120,6 +125,26 @@ def written_rule(f):
     return None
 
 
+def not_worth_a_break(f):
+    """-> why a hole that can be described still does not block, or None (0.80.0).
+
+    Two questions the fields did not ask. Does it happen: naming a producer was enough, and nobody checked
+    it. Does it harm: a voter who taps an old retry button is real, and the next service refuses the second
+    vote (issue #20's user). What the threat model, a criterion or the documentation promises to cover needs
+    neither answer; a harm already stopped lowers any hole, but never one that fails a success criterion or a false claim."""
+    def said(k):
+        return str(f.get(k) or "").strip().lower().strip(".") not in ("", "none", "no", "n/a", "not applicable", "not_applicable", "unknown")
+    if f.get("trigger") in ("supposed_actor", "crafted_input") and f.get("actor_evidence") not in ("named_in_threat_model", "documented_as_supported"):
+        if not said("occurs_by"):
+            return "nobody showed it occurs: no record and no ordinary steps that lead to it"
+        if f.get("real_harm") != "yes" or not said("harm"):
+            return "it can occur, but no harm to anyone was shown"
+    if (f.get("harm_stopped") == "yes" and said("harm_stopped_by") and f.get("category") in ("incomplete", "unsafe")
+            and str(f.get("criterion") or "none").strip().lower() in ("", "none")):
+        return "its harm is already stopped by: " + _clean(f.get("harm_stopped_by"), 200)
+    return None
+
+
 def severity(f):
     """-> (BLOCKING|MINOR, reason). The rubric of agents/goal-adversary.md, decided from the facts."""
     about, trig = f.get("about"), f.get("trigger")
@@ -140,6 +165,9 @@ def severity(f):
     if trig in ("supposed_actor", "crafted_input") and f.get("actor_evidence") in (None, "", "none", "not_applicable"):
         return "MINOR", ("needs an actor or an input nobody showed occurs here (no evidence from real data, "
                          "a named producer, the threat model or the documentation)")
+    weak = not_worth_a_break(f)
+    if weak:
+        return "MINOR", weak
     if not f.get("introduced_by_change") and str(f.get("criterion") or "none").strip().lower() in ("", "none"):
         return "MINOR", "pre-existing, and no success criterion rests on it"
     return "BLOCKING", "the work, " + ("in ordinary use" if trig == "ordinary_use" else trig or "no trigger")
@@ -347,6 +375,9 @@ def render(data, session_id="", repo="", record=True):
         lines.append("    why %s: %s" % (sev, why))
         if str(f.get("evidence") or "").strip():
             lines.append("    evidence: " + _clean(f.get("evidence")))
+        for k in ("occurs_by", "harm", "harm_stopped_by"):
+            if str(f.get(k) or "").strip():
+                lines.append("    %s: %s" % (k, _clean(f.get(k))))
         if str(f.get("repro") or "").strip():
             lines.append("    repro: " + _clean(f.get("repro")))
         if str(f.get("file") or "").strip():
