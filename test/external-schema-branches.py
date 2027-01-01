@@ -472,8 +472,9 @@ def c41(c):  # a round recorded by an older version (fingerprints only) is read,
 def c42(c):  # the text of an earlier finding reaches the prompt as text: nothing runs, one line each
     c.spec(ago=60)
     mark = os.path.join(c.tmp, "ran")
-    c.run(ANS(F(title='a "quoted" $(touch %s) `touch %s` $HOME\nsecond line' % (mark, mark))))
-    r, t = prompt(c, ANS(F(root="z")))
+    # The path goes in the environment: a long TMPDIR (macOS) would push the rest past the title's cut.
+    c.run(ANS(F(title='a "quoted" $(touch "$MARK") `touch "$MARK"` $HOME\nsecond line')), MARK=mark)
+    r, t = prompt(c, ANS(F(root="z")), MARK=mark)
     line = [x for x in t.splitlines() if x.startswith("- r1-1 ")]
     return "%s/%s/%s" % (len(line) == 1 and "$(touch " in line[0] and "$HOME second line" in line[0], os.path.exists(mark), verdict(r))
 
