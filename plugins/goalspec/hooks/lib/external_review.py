@@ -130,17 +130,24 @@ def not_worth_a_break(f):
 
     Two questions the fields did not ask. Does it happen: naming a producer was enough, and nobody checked
     it. Does it harm: a voter who taps an old retry button is real, and the next service refuses the second
-    vote (issue #20's user). What the threat model, a criterion or the documentation promises to cover needs
-    neither answer; a harm already stopped lowers any hole, but never one that fails a success criterion or a false claim."""
+    vote (issue #20's user). What the threat model, a criterion or the documentation NAMES needs neither answer.
+    A criterion that does not name the built case is not failed by it alone: 55 of the 56 real findings this
+    reaches cite one (round 1 of 0.80.0), so exempting them would leave the rule with nothing. A false claim needs
+    no harm. In ordinary use a harm already stopped lowers a hole, never a failed criterion or a false claim."""
     def said(k):
         return str(f.get(k) or "").strip().lower().strip(".") not in ("", "none", "no", "n/a", "not applicable", "not_applicable", "unknown")
-    if f.get("trigger") in ("supposed_actor", "crafted_input") and f.get("actor_evidence") not in ("named_in_threat_model", "documented_as_supported"):
-        if not said("occurs_by"):
+    built = f.get("trigger") in ("supposed_actor", "crafted_input")
+    if built and f.get("actor_evidence") in ("named_in_threat_model", "documented_as_supported"):
+        return None
+    hole = f.get("category") in ("incomplete", "unsafe")
+    if built:
+        record = f.get("actor_evidence") == "seen_in_real_data" and f.get("evidence_kind") == "in_real_data" and said("evidence")
+        if not said("occurs_by") and not record:
             return "nobody showed it occurs: no record and no ordinary steps that lead to it"
-        if f.get("real_harm") != "yes" or not said("harm"):
+        if hole and (f.get("real_harm") != "yes" or not said("harm")):
             return "it can occur, but no harm to anyone was shown"
-    if (f.get("harm_stopped") == "yes" and said("harm_stopped_by") and f.get("category") in ("incomplete", "unsafe")
-            and str(f.get("criterion") or "none").strip().lower() in ("", "none")):
+    if (hole and f.get("harm_stopped") == "yes" and said("harm_stopped_by")
+            and (built or str(f.get("criterion") or "none").strip().lower() in ("", "none"))):
         return "its harm is already stopped by: " + _clean(f.get("harm_stopped_by"), 200)
     return None
 

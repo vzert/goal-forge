@@ -1208,7 +1208,7 @@ with a fake `codex` on PATH that writes a chosen JSON answer to the `-o` file (a
 cases, prints a text verdict); the outcome is the verdict the hook resolved plus its notices.
 Hermetic: per-case TMPDIR, HOME, state directory and `CLAUDE_CONFIG_DIR`, no network.
 
-55 cases: the severity rule (an ordinary-use defect blocks even unconfirmed; a supposed actor or a
+57 cases: the severity rule (an ordinary-use defect blocks even unconfirmed; a supposed actor or a
 crafted input only with evidence that it occurs, and a cited line of the vulnerable code is not that; the verifier's environment and the run's bookkeeping never; a
 record only when a reader acts on it; autonomy only with evidence; a pre-existing defect only when a
 criterion rests on it), the counts mapped to the verdict keys, an answer that is not JSON falling
@@ -1221,10 +1221,10 @@ a text round is never the round the next one is compared with; a finding with no
 whatever its `relation`; the two written rules lower a finding with every field agreeing, not with one field off, and
 not when only the rule name is wrong; round 2 is told what blocked round 1, as plain text; an unresolved row blocks;
 a finding that only names an earlier one does not take its place;
-one not checked is a notice; a ledger of an older version is read. And what 0.80.0 added (50-55): a built case or a
+one not checked is a notice; a ledger of an older version is read. And what 0.80.0 added (50-57): a built case or a
 supposed actor needs the steps or the record, and a harm; a harm something existing stops is MINOR, except when a
-criterion fails or a claim is false; what the threat model or the documentation names, and ordinary use, as before. Skipped on Windows, where the
-structured answer is off. New in 0.68.0 with no predecessor, so `--selftest` applies 69 mutations to
+claim is false or a criterion fails in ordinary use; what the threat model or the documentation names, and ordinary use, as before. Skipped on Windows, where the
+structured answer is off. New in 0.68.0 with no predecessor, so `--selftest` applies 74 mutations to
 a copy of the plugin and requires a case to notice each. The cases run up to four at a time.
 ## `handback-verdict-branches.py` — reminder to quote a hand-back verdict (0.46.8)
 

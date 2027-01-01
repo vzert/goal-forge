@@ -172,8 +172,9 @@ record was cut by a hook timeout lets it run with a notice (the held content is 
   is a further crafted variant of a root that already has a BLOCKING finding (0.65.7). A hole that needs an actor the
   adversary supposed (another admin in the same seconds, a spoof, an attacker) counts only when that actor can really
   act, by the same four tests; an ordinary failure nobody causes on purpose counts as before (0.68.0). And real is not
-  enough: a case that harms nobody, or whose harm something existing already stops, is MINOR, unless it fails a
-  success criterion or makes a claim false (0.80.0). A round whose findings are all MINOR is a `hold`. Report MINOR notes to the user as notes: they
+  enough: a case that harms nobody, or whose harm something existing already stops, is MINOR (0.80.0). That never lowers
+  a false claim, nor a criterion that fails in ordinary use or on a case it names; a built case the criterion does
+  not name does not fail it by itself. A round whose findings are all MINOR is a `hold`. Report MINOR notes to the user as notes: they
   open no round and no pending item (the goalspec skill's step 6, "Severity").
 - On **`break`**: report the confirmed violations to the user with the adversary's ground-truth
   for each. This command runs **one round per invocation** — it does not loop. What happens next

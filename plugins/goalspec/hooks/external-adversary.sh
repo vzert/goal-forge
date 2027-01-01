@@ -471,7 +471,8 @@ refuses is MINOR. Reported 2027-01-01 by a user of a voting chatbot: someone who
 back months and tap an old retry button; the steps are real, and the service of the city refuses the
 second vote, so there is nothing to fix. The harm half applies to a hole in ordinary use too: when it
 fails no success criterion and you can cite what already stops its harm, it is MINOR. It never lowers a
-false claim or a failed criterion, and a harm you did not check is not a harm that is stopped.
+false claim, nor a criterion that fails in ordinary use or on a case it names; a built case or a
+supposed actor the criterion does not name does not fail it by itself, and a harm you did not check is not a harm that is stopped.
 If the goal-spec declares no threat model, nothing is outside it and a hole counts (the rules on built
 inputs, supposed actors and harm above still apply). THE THREAT
 MODEL IS FIXED WHEN THE SPEC IS WRITTEN AND ONLY GROWS: test the declared line against what the user
