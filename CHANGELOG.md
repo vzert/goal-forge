@@ -6,6 +6,19 @@ All notable changes to the `goalspec` plugin. This project follows
 (`~/.claude/plugins/cache/goal-forge/goalspec/<version>/`), so changes pushed without a
 version bump are never delivered to already-installed users.
 
+## [0.79.1] - 2026-12-31
+
+### Fixed
+
+- **A goal-adversary that starts again is still measured on the worktree its prompt named.** Claude Code starts an agent
+  again when it stopped with work of its own in the background, and when it gets a message. Such a round was measured on
+  the repository of the session's directory alone (a limit 0.77.2 declared for the second case), so its hold was not of the worktree: run
+  from there, or from the main checkout, the external partner was started on the main checkout, and an edit of the
+  worktree after that hold did not stop it. Seen on 2026-12-31: the partner read the right tree only because its prompt named it.
+  - Now what each prompt named is kept for the session, and a round that starts again reads it back. A worktree removed since is left out.
+  - As before, when the prompt named no other tree than the one the session was in, the one it is in now is measured.
+  - Not covered: a worktree named only in the message that resumes the agent, and an agent spawned before the update.
+
 ## [0.79.0] - 2026-12-31
 
 ### Fixed

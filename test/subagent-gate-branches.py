@@ -1042,6 +1042,58 @@ def c96(c):
     return ",".join(out) + (" left:%d" % len(left) if left else "")
 
 
+# 0.79.1: an agent started again (it stopped with work of its own in the background, or got a message) is still
+# measured on the worktree its prompt named.
+def again(c, prompt="Review {wt}/work.py", report=H):
+    wt = worktree(c, "wt", "x = 'wt'\n")
+    cloned(c, prompt.format(wt=wt, repo=c.repo), report=report)
+    return wt
+
+
+def c106(c):  # seen 2026-12-31: the prompt names the worktree and a file of the main checkout; two holds
+    wt = again(c, "Review {wt}/work.py. Figures: {repo}/work.py")
+    return c.partner(cwd=resumed(c, wt), show=True)
+
+
+def c107(c):  # break, fixed in the worktree, resumed and held; run from the main checkout
+    wt = again(c, report=B)
+    with open(os.path.join(wt, "work.py"), "w") as fh:
+        fh.write("x = 'fixed'\n")
+    resumed(c, wt)
+    return c.partner(show=True)
+
+
+def c108(c):  # an edit of the worktree after the second hold blocks
+    wt = resumed(c, again(c))
+    own_edit(c, wt)
+    return c.partner(cwd=wt)
+
+
+def c109(c):  # the prompt named only the main checkout, the session moved to a worktree and resumes the agent there
+    wt = worktree(c, "wt", "x = 'wt'\n")
+    cloned(c, "Review %s/work.py" % c.repo, report=B)
+    c.repo, main = wt, c.repo
+    resumed(c, wt)
+    c.repo = main
+    return c.partner(cwd=wt, show=True) + "," + c.partner(show=True)
+
+
+def c110(c):
+    """Two at once on worktrees; both start again after both first stops. Each keeps its own."""
+    A, B_ = (worktree(c, n, "x = '%s'\n" % n) for n in "AB")
+    ask = ["Review %s/work.py" % d for d in (A, B_)]
+    for a in ask:
+        c.spawn(a)
+    for again_ in range(2):
+        for i in range(2):
+            c.n = i
+            c.begin()
+        for i in (1, 0):
+            c.n, c.prompt = i, ask[i]
+            c.subagent(B if i else H, stop=True)
+    return "A:%s B:%s own:%s" % tuple(c.partner(cwd=d, show=True) for d in (A, B_, c.repo))
+
+
 def c93(c, first="B"):
     """Two at once, and the second's prompt names no tree: its hold is of this repository, not of the first's worktree."""
     wt = worktree(c, "wt", "x = 'wt'\n")
@@ -1220,6 +1272,11 @@ CASES = [
     ("103-start-cut-at-its-own-before-the-rail", lambda c: c97(c, cut="A"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
     ("104-break-finishes-after-the-hold", lambda c: c89(c, ends=("A", "B")), "A:block B:block own:block"),
     ("105-relative-path-keeps-its-libraries", c105, "run-in:x = 'wt'"),
+    ("106-started-again-keeps-the-worktree", c106, "run"),
+    ("107-fixed-and-resumed-runs-in-the-worktree", c107, "run-in:x = 'fixed'"),
+    ("108-worktree-edited-after-second-hold-blocks", c108, "block"),
+    ("109-session-moved-since-runs-there", c109, "run,run-in:x = 'wt'"),
+    ("110-two-at-once-both-started-again", c110, "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
     ("99-clones-recorded-before-the-rail", lambda c: c97(c, c85), "A:run B:block own:run"),
     ("98-the-same-other-order", lambda c: c97(c, first="B"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
 ]
@@ -1295,9 +1352,10 @@ MUTATIONS = [
     ("clone lost at stop", WATCH_REL, "\nALSO=$(printf '%s\\n' \"$BEFORE\" | grep '^also ' || true)", '\nALSO=""'),
     ("config dir recorded", WATCH_REL, '        case "$CFG/" in "$_real"/*) continue ;; esac\n', ""),
     ("repo inside config dir recorded", WATCH_REL, '        [ -n "$CFG" ] && case "$_real/" in "$CFG"/*) continue ;; esac\n', ""),
-    ("resumed agent forgets the clone", WATCH_REL, "    ALSO=$(grep '^also ' \"$SNAP\" 2>/dev/null | sed", "    ALSO=$(true | sed"),
-    ("resumed agent keeps the old root", WATCH_REL, "    ALSO=$(grep '^also ' \"$SNAP\" 2>/dev/null | sed",
-     "    ROOTS=$(sed -n 's/^root //p' \"$SNAP\" 2>/dev/null || true)\n    ALSO=$(grep '^also ' \"$SNAP\" 2>/dev/null | sed"),
+    ("resumed agent forgets the clone", WATCH_REL, '        "also own "*|"also done"|"") continue ;;', '        *) continue ;;'),
+    ("resumed agent forgets the worktree", WATCH_REL, '  printf \'%s\\n\' "cwd $REPO_ROOT" "$ROOTS" > "$SNAP_DIR/prompt-trees', '  false > "$SNAP_DIR/prompt-trees'),
+    ("resumed agent keeps a removed tree", WATCH_REL, '      *) [ "$(git -C "$_t" rev-parse --show-toplevel 2>/dev/null)" = "$_t" ] || continue', '      *)'),
+    ("session that moved not measured", WATCH_REL, '[ "$_t" = "$_was" ] || _other=1', '_other=1'),
     ("hold counted for another prompt's clone", GATE_REL,
      "    named = _groups(_snapshot(snap, agent_id)).get(prompt_mark(transcript), ([], []))[1]\n",
      "    named = [r for g in _groups(_snapshot(snap, agent_id)).values() for r in g[1]]\n"),
