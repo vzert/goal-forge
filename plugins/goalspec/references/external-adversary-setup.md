@@ -80,9 +80,7 @@ evidence it has, its repro and the name of its root. The hook, not the model, th
 BLOCKING or MINOR (`hooks/lib/external_review.py`) and writes the same `[ADVERSARY-VERDICT: ...]`
 line as before. An ordinary-use defect of the work counts even when it could not be confirmed; a
 supposed actor or a crafted input counts only with evidence that it occurs (`actor_evidence`; a cited line of the vulnerable code is evidence of the hole, not of the actor); the verifier's own
-environment never counts. From the second round of a cycle, a root an earlier round already raised
-counts again only with a new failing scenario and its repro, and when the blocking count did not
-fall the hook prints `NOT CONVERGED`: stop and hand the decision to the human. After
+environment never counts. When the blocking count did not fall from one round of a cycle to the next, the hook prints `NOT CONVERGED`: stop and hand the decision to the human. After
 `adversary.max_external_rounds` rounds in one goal-spec cycle (default 3, `0` = no cap; a new
 `## Goal-spec` starts a new cycle) the partner does not run until the human raises it. Why: on one
 production plan, 7 rounds broke in a row, 9 of 32 blocking findings needed an actor nobody showed
@@ -92,6 +90,24 @@ off (the text answer and its own severity, as before). Other CLIs and Windows ke
 their rounds still count toward the cap when they give a filled verdict. A run that reviewed nothing
 (a usage limit, an auth or network error) never counts. The fields are the model's report: it can fill them
 falsely, and the evidence it gives is printed for you to read.
+
+**Two written rules, and what earlier rounds found (0.79.0).** The prompt already called two things
+MINOR that the JSON answer had no field for, so the hook counted them. Now it lowers them when every
+field agrees: a **stale figure** of the live goal-spec or the coverage table whose current value still
+meets its criterion (both values given, not shown to a human to decide, not the threshold itself), and a
+**decision of the human that the run will still ask** while the action it governs has not happened (the
+decision quoted). A figure in a README or a report, and a decision the run skipped or left to another
+session, block as before; so does any finding about the work, or `unsafe`. A wrong rule name over fields
+filled truthfully lowers nothing; several wrong fields that agree do.
+
+From the second round of a cycle, the prompt lists what blocked the earlier rounds, each with an id
+(`r1-2`), and the partner says whether it is resolved. One it calls unresolved blocks, reported again or
+not; for one it did not check, the hook prints a line and you check it. `relation` (unresolved, by_fix,
+late, new_scope) does not change the severity; only a finding marked unresolved, with the id, stands for
+the earlier one instead of counting apart. A repeated root is judged
+like any other finding: until 0.78.0 it was MINOR without a new failing scenario, so a defect nobody had
+fixed could turn a break into a hold. `GOAL_ADVERSARY_MEMORY=0` turns the list off. Being told its earlier
+findings may also make the partner look less at the rest; that is not measured.
 
 **Time cap (0.65.7).** The hook stops the partner after `GOAL_ADVERSARY_TIMEOUT` seconds (default
 1800; `0` turns it off), killing it and every process below it at that moment —

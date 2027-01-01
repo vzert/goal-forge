@@ -120,7 +120,14 @@ _adv_default_sandbox() {
 # names the goalspec version this session loaded (0.68.4). When the subagent held a worktree of
 # this repository or a repository nested in it, and not this one, the partner reviews that tree
 # (RUN-IN below): the executor need not run this from the tree the subagent reviewed.
-GATE_PY="$(dirname "$0")/lib/subagent_gate.py"
+# This hook's own folder, fixed before any cd below (0.79.0). Called by a relative path, `dirname "$0"`
+# was read again after RUN-IN had moved to the reviewed tree, so a tree that carries its own copy of
+# this plugin lent its libraries to the review of itself.
+case "$0" in
+  /*|[A-Za-z]:*) HOOK_DIR=$(dirname "$0") ;;
+  *) HOOK_DIR="$(pwd)/$(dirname "$0")" ;;
+esac
+GATE_PY="$HOOK_DIR/lib/subagent_gate.py"
 [ -f "$GATE_PY" ] || GATE_PY="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib/subagent_gate.py"
 # Where the executor ran this, before RUN-IN may move it: the round cap below reads the project's
 # config and counts the cycle's rounds there, wherever the partner reviews (codex round, 0.68.4).
@@ -162,7 +169,7 @@ fi
 # broke in a row with ever finer findings, and nothing stopped them. Once this goal-spec cycle has
 # used the rounds the human allowed (adversary.max_external_rounds, default 3; 0 = no cap), this
 # refuses and the human decides. hooks/lib/external_review.py has the rule and its limits. Fail-open.
-REVIEW_PY="$(dirname "$0")/lib/external_review.py"
+REVIEW_PY="$HOOK_DIR/lib/external_review.py"
 [ -f "$REVIEW_PY" ] || REVIEW_PY="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib/external_review.py"
 REVIEW_REPO=$RUN_FROM_REPO
 if [ -f "$REVIEW_PY" ]; then
@@ -188,7 +195,7 @@ PAYLOAD=$(cat)
 #     profiles or a host where its sandbox cannot start get a notice and run as before 0.74.0;
 #   * repo and files are walls the human asked for: there, no copy, a scan hit or a limit that does
 #     not hold mean NOT RUN, never a looser round and never a hold.
-SCOPE_PY="$(dirname "$0")/lib/partner_scope.py"
+SCOPE_PY="$HOOK_DIR/lib/partner_scope.py"
 [ -f "$SCOPE_PY" ] || SCOPE_PY="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib/partner_scope.py"
 _adv_not_run() {
   # $1 = one line of why; $2 = more lines, or empty.
@@ -597,10 +604,34 @@ normal use), named_in_threat_model, documented_as_supported, or none. A line of 
 hole is evidence of the hole, not of the actor: then actor_evidence is none. Use not_applicable for
 any other trigger.
 repro: the command or steps that show it. root: a short kebab-case name of the root cause, the same
-words each time you meet the same root. new_scenario: true only when this finding brings a failing
-scenario that differs from one already raised on the same root.
+words each time you meet the same root.
+written_rule: the severity rule above that makes this finding MINOR, when one of these two does.
+stale_figure: a figure of the live goal-spec or the coverage table moved and its current value still
+meets its criterion; fill claimed_value (as written), current_value (as you re-derived it),
+figure_place (goal_spec_or_coverage_table, or elsewhere when a README, a CHANGELOG, a report or any
+other text says it) and criterion_still_met. pending_decision: a decision of the human that this run
+will still ask, while the action it governs has not happened; fill pending_decision_text (the
+decision, quoted), governed_action_happened and human_ask: still_to_come (the run goes on and will
+ask it), missed (the run ended, moved on, or left it to another session with no ask) or
+not_for_the_human (an agent could decide or do it). Fill those fields with what you found whatever the rule: leave the two values empty when the finding is
+not about a figure, and the decision empty when it is not about one. rule_exception: shown_to_human
+(the figure was shown to a human to obtain a decision), criterion_threshold (the figure is the
+threshold of the criterion), claims_action_happened (the text says something was done, asked or
+authorized and it was not), or none.
+relation and previous: how this round relates to the earlier findings listed below, if any.
+unresolved: this finding IS one of them, still open (its id goes in previous_id). by_fix: the fix
+created it. late: it was already there and was not reported. new_scope: work added since. With none
+listed, relation is first_round, previous_id is empty and previous is an empty list.
 criterion: the success criterion it breaks, or none. introduced_by_change: true when the change under
 review caused it. attacks: every angle you were given or chose, with its outcome."
+  # What the earlier rounds of this cycle found (0.79.0). Each round is a new codex session, so it could
+  # not say whether a finding was fixed. Fail-open: with no text the prompt stays as it was.
+  ADV_PREVIOUS=$("$PY" "$REVIEW_PY" previous "$REVIEW_REPO" 2>/dev/null || true)
+  if [ -n "$ADV_PREVIOUS" ]; then
+    PROMPT="$PROMPT
+
+$ADV_PREVIOUS"
+  fi
 fi
 
 # Partners burn findings on the limits of their own sandbox, systematically (two consecutive
@@ -1115,7 +1146,7 @@ set +e
 # With no runnable interpreter, or a value that is not a whole number, it runs uncapped, as before.
 ADV_CAP="${GOAL_ADVERSARY_TIMEOUT:-1800}"
 ADV_CAPPED=0
-RUN_CAPPED_PY="$(dirname "$0")/lib/run_capped.py"
+RUN_CAPPED_PY="$HOOK_DIR/lib/run_capped.py"
 if ! printf '%s' "$ADV_CAP" | grep -qE '^[0-9]+$'; then
   echo "external-adversary: GOAL_ADVERSARY_TIMEOUT='$ADV_CAP' is not a whole number of seconds — the partner runs with no time cap." >&2
   ADV_CAP=0
