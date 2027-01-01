@@ -15,8 +15,8 @@ row since the last hold or the last external round, backend not external, or the
 
 Declared limits: it tells, it never blocks. A new `## Goal-spec` does not reset the count (an executor rewrites
 its spec between rounds), as in subagent_gate.gate(). An external round that gave no verdict is not recorded,
-so the notice comes back at the next break. Consecutive breaks of one agent count once, also when it was
-resumed for a real second round. With no session id or no run directory it is silent.
+so the notice comes back at the next break. Two breaks of one agent less than
+RESTART seconds apart are one round; a restart that takes longer counts twice, and the notice comes a round early. With no session id or no run directory it is silent.
 """
 import json
 import os
@@ -26,6 +26,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import external_review  # noqa: E402
 import run_dir  # noqa: E402
 import subagent_gate  # noqa: E402
+
+
+# An agent whose own background work ends starts again and leaves a second record of the same round: 12 to 15 s later
+# in the three pairs found on one machine (2027-01-01). One resumed for a real round took minutes (4 rounds, same day).
+RESTART = 30
 
 
 def _adversary(path):
@@ -77,12 +82,14 @@ def streak(session_id, arrived=()):
         if not any(r.get("agent") == agent and str(r.get("ts"))[:19] >= str(when)[:19] for r in rounds):
             rounds.append({"agent": agent, "verdict": verdict, "ts": when})
     since = _last_external(snap) if snap else 0.0
-    n, agent = 0, None
+    n, later = 0, None
     for r in reversed(rounds):
-        if r["verdict"] != "break" or (external_review._epoch(r.get("ts")) or 0.0) < int(since):
+        at = external_review._epoch(r.get("ts")) or 0.0
+        if r["verdict"] != "break" or at < int(since):
             break
-        # An agent that starts again (its own background work ended) leaves a second record of the same round.
-        n, agent = n + (agent is None or r.get("agent") != agent), r.get("agent")
+        if not (later and later[0] == r.get("agent") and later[1] - at < RESTART):
+            n += 1
+        later = (r.get("agent"), at)
     return n
 
 
