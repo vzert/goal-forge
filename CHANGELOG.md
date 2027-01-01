@@ -29,9 +29,9 @@ version bump are never delivered to already-installed users.
 - **A case the adversary built, or one that needs an actor it supposed, blocks only with proof and harm**, for both
   adversaries. Naming who would cause it is no longer enough: it takes the record where it is seen, or the ordinary
   steps that lead to it, and a harm to someone. What the threat model, a criterion or the documentation names counts as
-  before. A criterion that does not name the case is not failed by it alone: 55 of the 56 real findings below cite one.
-- **A hole whose harm something existing already stops is MINOR**, in ordinary use too, unless it makes a claim
-  false, or fails a criterion in ordinary use or on a case the criterion names. The case reported: a voter taps an old retry button and the city's service refuses the second vote.
+  before. A claim or a criterion that does not name the case is not failed by it alone: 55 of the 56 real findings below cite one.
+- **A hole whose harm something existing already stops is MINOR**, in ordinary use too, except when a claim
+  is false, or a criterion fails, in ordinary use or on a case it names. The case reported: a voter taps an old retry button and the city's service refuses the second vote.
   - With `codex exec` the hook decides it from new fields of the JSON answer (`occurs_by`, `real_harm`, `harm`,
     `harm_stopped`, `harm_stopped_by`). They are the partner's report: steps nobody takes still pass.
 

@@ -444,8 +444,8 @@ criterion or the declared threat model names that input class, or the threat mod
 evasion; (d) it breaks on an input the work documents as supported. Otherwise it is MINOR: quote the
 input and say which of (a) to (d) you checked. Once a root claim has one BLOCKING finding, a further
 crafted variant of the same root is MINOR unless (a) or (b) holds for that variant: the executor
-fixes the root, not each spelling. This narrows what you COUNT, never what you probe or read; a false
-claim, a failed criterion and a real instance count exactly as before.
+fixes the root, not each spelling. This narrows what you COUNT, never what you probe or read; a claim
+that is false or a criterion that fails in ordinary use, and a real instance that does harm, count exactly as before.
 A HOLE THAT NEEDS AN ACTOR YOU SUPPOSED IS BLOCKING ONLY WHEN THAT ACTOR CAN REALLY ACT (0.68.0). The
 same test applies when the trigger is not an input but a person or agent you posit: another
 administrator acting in the same seconds, a deliberate spoof, an attacker, a second session racing
@@ -471,8 +471,8 @@ refuses is MINOR. Reported 2027-01-01 by a user of a voting chatbot: someone who
 back months and tap an old retry button; the steps are real, and the service of the city refuses the
 second vote, so there is nothing to fix. The harm half applies to a hole in ordinary use too: when it
 fails no success criterion and you can cite what already stops its harm, it is MINOR. It never lowers a
-false claim, nor a criterion that fails in ordinary use or on a case it names; a built case or a
-supposed actor the criterion does not name does not fail it by itself, and a harm you did not check is not a harm that is stopped.
+claim that is false, or a criterion that fails, in ordinary use or on a case it names; a built case or a
+supposed actor that the claim or the criterion does not name does not fail it by itself, and a harm you did not check is not a harm that is stopped.
 If the goal-spec declares no threat model, nothing is outside it and a hole counts (the rules on built
 inputs, supposed actors and harm above still apply). THE THREAT
 MODEL IS FIXED WHEN THE SPEC IS WRITTEN AND ONLY GROWS: test the declared line against what the user
@@ -611,7 +611,7 @@ output), cited_file_line, in_real_data (logs, history, transcripts), documented,
 supposed actor or a crafted input, say in actor_evidence what shows that the actor or the input
 occurs here: seen_in_real_data (logs, history, transcripts show it), named_producer (who sends it in
 normal use), named_in_threat_model (the threat model or a success criterion names it),
-documented_as_supported, or none. A line of the code that has the
+documented_as_supported (the documentation or a claim of the work names it), or none. A line of the code that has the
 hole is evidence of the hole, not of the actor: then actor_evidence is none. Use not_applicable for
 any other trigger.
 occurs_by, for those two triggers: the record where it is seen, or the ordinary steps, one by one, that

@@ -70,7 +70,7 @@ SCHEMA = _obj({
         "evidence_kind": {"type": "string", "enum": ["observed_in_run", "cited_file_line", "in_real_data", "documented", "none"]},
         "actor_evidence": {"type": "string", "enum": ["not_applicable", "none", "seen_in_real_data", "named_producer",
                                                        "named_in_threat_model", "documented_as_supported"],
-                           "description": "For a supposed actor or a crafted input only: what shows that actor or input occurs here. A line of the code that has the hole is not this. named_in_threat_model: the threat model or a success criterion names it."},
+                           "description": "For a supposed actor or a crafted input only: what shows that actor or input occurs here. A line of the code that has the hole is not this. named_in_threat_model: the threat model or a success criterion names it. documented_as_supported: the documentation or a claim of the work names it."},
         "occurs_by": {"type": "string", "description": "For a supposed actor or a crafted input: the record where it is seen, or the ordinary steps, one by one, that lead to it from how the work is really used. Empty when you can give neither; naming who would do it is not enough."},
         "real_harm": {"type": "string", "enum": list(YES_NO), "description": "yes: if it happens, someone loses something or gets a wrong result. no: only a different message, an untidy row, a retry the next system refuses."},
         "harm": {"type": "string", "description": "What goes wrong and for whom if it happens. Empty when nothing does."},
@@ -132,22 +132,22 @@ def not_worth_a_break(f):
     it. Does it harm: a voter who taps an old retry button is real, and the next service refuses the second
     vote (issue #20's user). What the threat model, a criterion or the documentation NAMES needs neither answer.
     A criterion that does not name the built case is not failed by it alone: 55 of the 56 real findings this
-    reaches cite one (round 1 of 0.80.0), so exempting them would leave the rule with nothing. A false claim needs
-    no harm. In ordinary use a harm already stopped lowers a hole, never a failed criterion or a false claim."""
+    reaches cite one (round 1 of 0.80.0), so exempting them would leave the rule with nothing. The same for a claim:
+    21 of the 56 are categorized ungrounded or unfalsified, most of them holes of a checker (round 2). In ordinary use
+    a harm already stopped lowers a hole, never a failed criterion or a false claim."""
     def said(k):
         return str(f.get(k) or "").strip().lower().strip(".") not in ("", "none", "no", "n/a", "not applicable", "not_applicable", "unknown")
     built = f.get("trigger") in ("supposed_actor", "crafted_input")
     if built and f.get("actor_evidence") in ("named_in_threat_model", "documented_as_supported"):
         return None
-    hole = f.get("category") in ("incomplete", "unsafe")
     if built:
         record = f.get("actor_evidence") == "seen_in_real_data" and f.get("evidence_kind") == "in_real_data" and said("evidence")
         if not said("occurs_by") and not record:
             return "nobody showed it occurs: no record and no ordinary steps that lead to it"
-        if hole and (f.get("real_harm") != "yes" or not said("harm")):
+        if f.get("real_harm") != "yes" or not said("harm"):
             return "it can occur, but no harm to anyone was shown"
-    if (hole and f.get("harm_stopped") == "yes" and said("harm_stopped_by")
-            and (built or str(f.get("criterion") or "none").strip().lower() in ("", "none"))):
+    plain_hole = f.get("category") in ("incomplete", "unsafe") and str(f.get("criterion") or "none").strip().lower() in ("", "none")
+    if f.get("harm_stopped") == "yes" and said("harm_stopped_by") and (built or plain_hole):
         return "its harm is already stopped by: " + _clean(f.get("harm_stopped_by"), 200)
     return None
 

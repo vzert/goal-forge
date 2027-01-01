@@ -822,7 +822,7 @@ def main():
     ex_ = fl(read(os.path.join(P, "skills", "goalspec", "steps", "execute.md")))
     for name, t in (("agent", fa_), ("emitted", fe_)):
         check("harm:%s-rule" % name, "must also do harm that nothing existing stops" in t.lower())
-        check("harm:%s-never-lowers-a-criterion" % name, "never lowers a false claim, nor a criterion that fails in ordinary use or on a case it names" in t)
+        check("harm:%s-never-lowers-a-criterion" % name, "never lowers a claim that is false, or a criterion that fails, in ordinary use or on a case it names" in t)
         check("harm:%s-unchecked-is-not-stopped" % name, "a harm you did not check is not a harm that is stopped" in t)
         check("harm:%s-old-producer-test-gone" % name, "you name the ordinary producer" not in t and "you name who acts that way" not in t)
     for name, t in (("agent", fa_), ("emitted", fe_), ("skill", fs_), ("adversary-skill", fk_)):

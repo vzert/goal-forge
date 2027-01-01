@@ -598,10 +598,11 @@ def c56(c):  # a built case and a criterion: naming one does not exempt it, unle
                 BUILT(criterion="C3", **stop), BUILT(criterion="C3", **dict(stop, **named)), F(criterion="C3", **stop))
 
 
-def c57(c):  # a false claim needs no harm, but a built case still has to occur
+def c57(c):  # the category changes nothing for a built case; a claim false in ordinary use, or one that names it, counts
     c.config({"adversary": {"max_external_rounds": 0}})
-    return each(c, *[BUILT(category=k, real_harm="no", harm="", harm_stopped="yes", harm_stopped_by="x") for k in ("ungrounded", "unfalsified")]
-                + [BUILT(category="ungrounded", occurs_by="")])
+    stop = dict(harm_stopped="yes", harm_stopped_by="endpoint answers 409")
+    return each(c, BUILT(category="ungrounded"), BUILT(category="ungrounded", real_harm="no"), BUILT(category="unfalsified", **stop),
+                F(category="ungrounded", real_harm="no", harm="", **stop), BUILT(category="ungrounded", actor_evidence="documented_as_supported", **stop))
 
 
 CASES = [
@@ -661,7 +662,7 @@ CASES = [
     ("54-promised-cases-need-no-steps", c54, "break/break"),
     ("55-ordinary-use-unchanged", c55, "break/break"),
     ("56-a-criterion-that-does-not-name-the-case", c56, "break/hold/hold/hold/break/break"),
-    ("57-a-false-claim-needs-no-harm", c57, "break/break/hold"),
+    ("57-the-category-does-not-exempt-a-built-case", c57, "break/hold/hold/break/break"),
 ]
 
 MUTATIONS = [
@@ -670,18 +671,18 @@ MUTATIONS = [
     ("record ignored", LIB_REL, 'not said("occurs_by") and not record:', 'not said("occurs_by"):'),
     ("record taken from any case", LIB_REL, 'record = f.get("actor_evidence") == "seen_in_real_data" and', 'record ='),
     ("record taken from any evidence", LIB_REL, 'and f.get("evidence_kind") == "in_real_data" and said("evidence")', 'and said("evidence")'),
-    ("harm not asked", LIB_REL, 'if hole and (f.get("real_harm") != "yes" or not said("harm")):', 'if False:'),
-    ("harm text not asked", LIB_REL, 'if hole and (f.get("real_harm") != "yes" or not said("harm")):', 'if hole and f.get("real_harm") != "yes":'),
-    ("harm answer not asked", LIB_REL, 'if hole and (f.get("real_harm") != "yes" or not said("harm")):', 'if hole and not said("harm"):'),
-    ("harm asked of a false claim", LIB_REL, 'if hole and (f.get("real_harm")', 'if (f.get("real_harm")'),
+    ("harm not asked", LIB_REL, 'if f.get("real_harm") != "yes" or not said("harm"):', 'if False:'),
+    ("harm text not asked", LIB_REL, 'if f.get("real_harm") != "yes" or not said("harm"):', 'if f.get("real_harm") != "yes":'),
+    ("harm answer not asked", LIB_REL, 'if f.get("real_harm") != "yes" or not said("harm"):', 'if not said("harm"):'),
+    ("harm asked by category", LIB_REL, 'if f.get("real_harm") != "yes" or not said("harm"):', 'if f.get("category") in ("incomplete", "unsafe") and (f.get("real_harm") != "yes" or not said("harm")):'),
     ("promised cases lowered", LIB_REL, 'if built and f.get("actor_evidence") in', 'if False and f.get("actor_evidence") in'),
     ("proof asked of ordinary use", LIB_REL, '    if built:\n', '    if True:\n'),
-    ("stopped harm ignored", LIB_REL, 'if (hole and f.get("harm_stopped") == "yes" and', 'if (False and'),
-    ("stopped harm read from its text", LIB_REL, 'if (hole and f.get("harm_stopped") == "yes" and said', 'if (hole and said'),
+    ("stopped harm ignored", LIB_REL, 'if f.get("harm_stopped") == "yes" and said("harm_stopped_by") and (built or plain_hole):', 'if False:'),
+    ("stopped harm read from its text", LIB_REL, 'if f.get("harm_stopped") == "yes" and said("harm_stopped_by")', 'if said("harm_stopped_by")'),
     ("stopped harm with no name", LIB_REL, 'f.get("harm_stopped") == "yes" and said("harm_stopped_by")', 'f.get("harm_stopped") == "yes"'),
-    ("stopped harm excuses a false claim", LIB_REL, 'if (hole and f.get("harm_stopped")', 'if (f.get("harm_stopped")'),
-    ("stopped harm excuses an ordinary criterion", LIB_REL, 'and (built or str(f.get("criterion")', 'and (True or str(f.get("criterion")'),
-    ("a cited criterion exempts a built case", LIB_REL, 'and (built or str(f.get("criterion")', 'and (str(f.get("criterion")'),
+    ("stopped harm excuses a false claim", LIB_REL, 'plain_hole = f.get("category") in ("incomplete", "unsafe") and', 'plain_hole ='),
+    ("stopped harm excuses an ordinary criterion", LIB_REL, ' and str(f.get("criterion") or "none").strip().lower() in ("", "none")\n    if f.get("harm_stopped")', '\n    if f.get("harm_stopped")'),
+    ("a cited criterion exempts a built case", LIB_REL, '(built or plain_hole)', 'plain_hole'),
     ("environment counted", LIB_REL, '    if trig == "environment":\n        return "MINOR"',
      '    if False:\n        return "MINOR"'),
     ("supposed actor always counts", LIB_REL, 'if trig in ("supposed_actor", "crafted_input") and f.get("actor_evidence") in',

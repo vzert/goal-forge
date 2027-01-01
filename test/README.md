@@ -1223,7 +1223,7 @@ not when only the rule name is wrong; round 2 is told what blocked round 1, as p
 a finding that only names an earlier one does not take its place;
 one not checked is a notice; a ledger of an older version is read. And what 0.80.0 added (50-57): a built case or a
 supposed actor needs the steps or the record, and a harm; a harm something existing stops is MINOR, except when a
-claim is false or a criterion fails in ordinary use; what the threat model or the documentation names, and ordinary use, as before. Skipped on Windows, where the
+claim is false or a criterion fails, in ordinary use or on a case it names; what the threat model or the documentation names, and ordinary use, as before. Skipped on Windows, where the
 structured answer is off. New in 0.68.0 with no predecessor, so `--selftest` applies 74 mutations to
 a copy of the plugin and requires a case to notice each. The cases run up to four at a time.
 ## `handback-verdict-branches.py` — reminder to quote a hand-back verdict (0.46.8)
