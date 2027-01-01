@@ -64,6 +64,11 @@
 # messages that spawn one spawn two or more (one machine). `start` cannot tell which record is its agent's:
 # the agent's transcript, which holds the prompt, does not exist yet (73 of 73). So it measures the trees of
 # every record waiting, and `stop` and the gate keep those of the prompt found in the transcript by then.
+# STARTED AGAIN (0.79.1). The harness starts an agent again when it stopped with work of its own in the
+# background, and when it gets a message: SubagentStart fires with no spawn before it. Until then such a round
+# was measured on the session's repository alone, so the hold lost the worktree the prompt named and the
+# partner was started in the main checkout (2026-12-31). Now `spawn` also leaves what each prompt named in
+# `prompt-trees.<its hash>`, and a start that finds this agent's snapshot reads it back (_gs_prompt_trees).
 # ANOTHER REPOSITORY (0.77.2, p-da69e62af2). A clone, or any other repository the prompt names, was
 # dropped here, so the hold named the session's repository and the external partner refused to run from
 # the clone, whatever the prompt said (3 of 3 tries in one session, 2026-12-24). Up to 3 such trees are now
@@ -232,6 +237,9 @@ $NAMED
 EOF_PATHS
   fi
   MARK=$(printf '%s' "$FIRST" | cut -f4)
+  # Kept for the whole session: the record below goes once its agent has started (STARTED AGAIN at the top).
+  printf '%s\n' "cwd $REPO_ROOT" "$ROOTS" > "$SNAP_DIR/prompt-tmp.$$" 2>/dev/null \
+    && mv -f "$SNAP_DIR/prompt-tmp.$$" "$SNAP_DIR/prompt-trees.$MARK" 2>/dev/null
   # Written aside and moved: a start never reads half a record. The temp name is this process's own.
   printf '%s\n' "also for $MARK" "$ROOTS" "$ALSO" | grep . > "$SNAP_DIR/target-tmp.$$" 2>/dev/null \
     && mv -f "$SNAP_DIR/target-tmp.$$" "$TARGETS.$MARK.$$" 2>/dev/null
@@ -359,17 +367,52 @@ _gs_done() {
   [ "$(printf '%s\n' "$ALSO" | grep -c '^also for ')" -le 1 ] || printf 'also done\n' >> "$SNAP" 2>/dev/null || true
 }
 
+# The trees of this session's repository that a prompt ($1, its hash) named and that are still there, one per line.
+# When it named none, the one the session is in now. The same when it named only the main checkout the session was
+# in then and the session has moved to a worktree of it since, as before 0.79.1: prompts name files of the main
+# checkout in passing (the goal-spec, memory/). A worktree, or another repository, is never dropped for that.
+_gs_prompt_trees() {
+  _was="" _named="" _other=""
+  while IFS= read -r _t; do
+    case "$_t" in
+      "") ;;
+      "cwd "*) _was=${_t#cwd } ;;
+      *) [ "$(git -C "$_t" rev-parse --show-toplevel 2>/dev/null)" = "$_t" ] || continue
+         [ "$_t" = "$_was" ] && [ -d "$_t/.git" ] && [ "$(_gs_common "$_t")" = "$(_gs_common "$REPO_ROOT")" ] || _other=1
+         _named="${_named:+$_named
+}$_t" ;;
+    esac
+  done <<EOF_TREES
+$(cat "$SNAP_DIR/prompt-trees.$1" 2>/dev/null)
+EOF_TREES
+  [ -n "$_other" ] || _named=$REPO_ROOT
+  printf '%s\n' "$_named"
+}
+
 if [ "$MODE" = "start" ]; then
   # The trees of every record waiting (see SEVERAL AT ONCE at the top); without one, the cwd's repository.
   ROOTS=""
   ALSO=""
   if [ -f "$SNAP" ]; then
-    # The same agent, resumed with a message: SubagentStart fires again with no spawn before it, so a record
-    # waiting is another's. It goes on with the review its prompt named, so the other repositories in its last
-    # snapshot stay. The `root` lines do not: they may be the cwd's repository of then, or a worktree removed
-    # since, and keeping them sent the partner to the wrong tree (adversary round, 0.77.2). As before, the
-    # cwd's repository is measured.
-    ALSO=$(grep '^also ' "$SNAP" 2>/dev/null | sed "/^also own /d;/^also done$/d" || true)
+    # The same agent, started again with no spawn before it, so a record waiting is another's. It goes on with the
+    # review its prompt named: the other repositories in its last snapshot stay, and the trees of this repository
+    # are read from what the prompt left. Not from the snapshot's `root` lines: they may be the cwd's repository
+    # of then, or a worktree removed since, and keeping them sent the partner to the wrong tree (0.77.2).
+    while IFS= read -r _l; do
+      case "$_l" in
+        "also for "*)
+          _own=$(_gs_prompt_trees "${_l#also for }")
+          ROOTS="${ROOTS:+$ROOTS
+}$_own"
+          _l="$_l
+$(printf '%s\n' "$_own" | sed 's/^/also own /')" ;;
+        "also own "*|"also done"|"") continue ;;
+      esac
+      ALSO="${ALSO:+$ALSO
+}$_l"
+    done <<EOF_ALSO
+$(grep '^also ' "$SNAP" 2>/dev/null)
+EOF_ALSO
   else
     _n=0
     for _f in "$TARGETS".*; do
@@ -387,10 +430,10 @@ $(grep '^also ' "$_f" 2>/dev/null | grep -v '^also for ')"
       _n=$((_n + 1)) _last=$_f
     done
     ALSO=$(printf '%s\n' "$ALSO" | grep . || true)
-    ROOTS=$(printf '%s\n' "$ROOTS" | awk 'NF && !seen[$0]++')
     # Alone, it is this agent's. With others it stays for their starts, and its own stop removes it.
     [ "$_n" != 1 ] || rm -f "$_last" 2>/dev/null
   fi
+  ROOTS=$(printf '%s\n' "$ROOTS" | awk 'NF && !seen[$0]++')
   [ -n "$ROOTS" ] || ROOTS=$REPO_ROOT
   fingerprint > "$SNAP" 2>/dev/null || true
   _gs_done

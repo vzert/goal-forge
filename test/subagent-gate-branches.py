@@ -1042,6 +1042,82 @@ def c96(c):
     return ",".join(out) + (" left:%d" % len(left) if left else "")
 
 
+# 0.79.1: an agent started again (it stopped with work of its own in the background, or got a message) is still
+# measured on the worktree its prompt named.
+def again(c, prompt="Review {wt}/work.py", report=H):
+    wt = worktree(c, "wt", "x = 'wt'\n")
+    cloned(c, prompt.format(wt=wt, repo=c.repo), report=report)
+    return wt
+
+
+def c106(c):  # seen 2026-12-31: the prompt names the worktree and a file of the main checkout; two holds
+    wt = again(c, "Review {wt}/work.py. Figures: {repo}/work.py")
+    return c.partner(cwd=resumed(c, wt), show=True)
+
+
+def c107(c):  # break, fixed in the worktree, resumed and held; run from the main checkout
+    wt = again(c, report=B)
+    with open(os.path.join(wt, "work.py"), "w") as fh:
+        fh.write("x = 'fixed'\n")
+    resumed(c, wt)
+    return c.partner(show=True)
+
+
+def c108(c):  # an edit of the worktree after the second hold blocks
+    wt = resumed(c, again(c))
+    own_edit(c, wt)
+    return c.partner(cwd=wt)
+
+
+def c109(c):  # the prompt named only the main checkout, the session moved to a worktree and resumes the agent there
+    wt = worktree(c, "wt", "x = 'wt'\n")
+    cloned(c, "Review %s/work.py" % c.repo, report=B)
+    c.repo, main = wt, c.repo
+    resumed(c, wt)
+    c.repo = main
+    return c.partner(cwd=wt, show=True) + "," + c.partner(show=True)
+
+
+def left(c, tree, main):
+    """Spawned from inside `tree`, the only one its prompt names; the session goes back to `main`, fixes the work and
+    resumes the agent. Run from main and from the tree, and again after an edit that follows the second hold."""
+    c.repo = tree
+    cloned(c, "Review %s/work.py" % tree, report=B)
+    c.repo = main
+    with open(os.path.join(tree, "work.py"), "w") as fh:
+        fh.write("x = 'fixed'\n")
+    resumed(c, tree)
+    out = c.partner(show=True) + "," + c.partner(cwd=tree, show=True)
+    own_edit(c, tree)
+    return out + "," + c.partner() + "," + c.partner(cwd=tree)
+
+
+def c111(c):  # adversary round, 0.79.1: the session was inside the worktree when it spawned the agent
+    return left(c, worktree(c, "wt", "x = 'wt'\n"), c.repo)
+
+
+def c112(c):  # the same with a repository nested in the project
+    with open(os.path.join(c.repo, ".gitignore"), "a") as fh:
+        fh.write("app/\n")
+    return left(c, make_repo(os.path.join(c.repo, "app"), "x = 'app'\n"), c.repo)
+
+
+def c110(c):
+    """Two at once on worktrees; both start again after both first stops. Each keeps its own."""
+    A, B_ = (worktree(c, n, "x = '%s'\n" % n) for n in "AB")
+    ask = ["Review %s/work.py" % d for d in (A, B_)]
+    for a in ask:
+        c.spawn(a)
+    for again_ in range(2):
+        for i in range(2):
+            c.n = i
+            c.begin()
+        for i in (1, 0):
+            c.n, c.prompt = i, ask[i]
+            c.subagent(B if i else H, stop=True)
+    return "A:%s B:%s own:%s" % tuple(c.partner(cwd=d, show=True) for d in (A, B_, c.repo))
+
+
 def c93(c, first="B"):
     """Two at once, and the second's prompt names no tree: its hold is of this repository, not of the first's worktree."""
     wt = worktree(c, "wt", "x = 'wt'\n")
@@ -1220,6 +1296,13 @@ CASES = [
     ("103-start-cut-at-its-own-before-the-rail", lambda c: c97(c, cut="A"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
     ("104-break-finishes-after-the-hold", lambda c: c89(c, ends=("A", "B")), "A:block B:block own:block"),
     ("105-relative-path-keeps-its-libraries", c105, "run-in:x = 'wt'"),
+    ("106-started-again-keeps-the-worktree", c106, "run"),
+    ("107-fixed-and-resumed-runs-in-the-worktree", c107, "run-in:x = 'fixed'"),
+    ("108-worktree-edited-after-second-hold-blocks", c108, "block"),
+    ("109-session-moved-since-runs-there", c109, "run,run-in:x = 'wt'"),
+    ("110-two-at-once-both-started-again", c110, "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
+    ("111-spawned-inside-the-worktree-and-left", c111, "run-in:x = 'fixed',run,block,block"),
+    ("112-spawned-inside-a-nested-repo-and-left", c112, "run-in:x = 'fixed',run,block,block"),
     ("99-clones-recorded-before-the-rail", lambda c: c97(c, c85), "A:run B:block own:run"),
     ("98-the-same-other-order", lambda c: c97(c, first="B"), "A:run B:run-in:x = 'A' own:run-in:x = 'A'"),
 ]
@@ -1295,9 +1378,12 @@ MUTATIONS = [
     ("clone lost at stop", WATCH_REL, "\nALSO=$(printf '%s\\n' \"$BEFORE\" | grep '^also ' || true)", '\nALSO=""'),
     ("config dir recorded", WATCH_REL, '        case "$CFG/" in "$_real"/*) continue ;; esac\n', ""),
     ("repo inside config dir recorded", WATCH_REL, '        [ -n "$CFG" ] && case "$_real/" in "$CFG"/*) continue ;; esac\n', ""),
-    ("resumed agent forgets the clone", WATCH_REL, "    ALSO=$(grep '^also ' \"$SNAP\" 2>/dev/null | sed", "    ALSO=$(true | sed"),
-    ("resumed agent keeps the old root", WATCH_REL, "    ALSO=$(grep '^also ' \"$SNAP\" 2>/dev/null | sed",
-     "    ROOTS=$(sed -n 's/^root //p' \"$SNAP\" 2>/dev/null || true)\n    ALSO=$(grep '^also ' \"$SNAP\" 2>/dev/null | sed"),
+    ("resumed agent forgets the clone", WATCH_REL, '        "also own "*|"also done"|"") continue ;;', '        *) continue ;;'),
+    ("resumed agent forgets the worktree", WATCH_REL, '"cwd $REPO_ROOT" "$ROOTS" >', '"cwd $REPO_ROOT" >'),
+    ("resumed agent keeps a removed tree", WATCH_REL, '      *) [ "$(git -C "$_t" rev-parse --show-toplevel 2>/dev/null)" = "$_t" ] || continue', '      *)'),
+    ("session that moved not measured", WATCH_REL, '         [ "$_t" = "$_was" ] && [ -d', '         false && [ -d'),
+    ("worktree the session was in dropped", WATCH_REL, ' && [ -d "$_t/.git" ]', ""),
+    ("nested repository it was in dropped", WATCH_REL, ' && [ "$(_gs_common "$_t")" = "$(_gs_common "$REPO_ROOT")" ]', ""),
     ("hold counted for another prompt's clone", GATE_REL,
      "    named = _groups(_snapshot(snap, agent_id)).get(prompt_mark(transcript), ([], []))[1]\n",
      "    named = [r for g in _groups(_snapshot(snap, agent_id)).values() for r in g[1]]\n"),
@@ -1328,10 +1414,76 @@ MUTATIONS = [
 ]
 
 
-def suite(plugin, first_miss=False):
+# case -> the mutations it catches. The selftest tries that case first: in list order a mutation that only a late
+# case catches costs a hundred cases, and the run passed the 30-minute cap of temp-leak-check.py on macOS CI again
+# (0.79.1, 78 mutations by 112 cases). Only an order: a mutation its case misses, or one not listed, runs them all.
+TRY_FIRST = {
+    "01": ["gate always runs", "hook ignores the gate"],
+    "02": ["record never called"],
+    "03": ["hash is HEAD's tree"],
+    "06": ["streak of one switches", "full line does not supersede pending"],
+    "11": ["off switch ignored"],
+    "13": ["malformed recorded as break"],
+    "14": ["repo membership not checked"],
+    "16": ["checkpoint counts as a change"],
+    "17": ["start hash ignored", "start never recorded"],
+    "19": ["unhashable blocks for good"],
+    "20": ["other writer never attributed", "other-writer notice dropped"],
+    "21": ["own writes ignored"],
+    "23": ["git rewrite not counted", "entry cwd ignored"],
+    "24": ["hold time ignored"],
+    "25": ["subagent transcripts skipped"],
+    "29": ["current content unhashable crashes"],
+    "33": ["failed edits counted"],
+    "34": ["heredoc not stripped", "quoted not stripped"],
+    "35": ["during-round never attributed", "during-round notice dropped"],
+    "36": ["during-round own writes ignored"],
+    "38": ["round start time ignored", "old start record attributed"],
+    "41": ["hash stores objects in the repo"],
+    "42": ["verdict not written before hashing", "cut hold blocks"],
+    "45": ["nested repository not added"],
+    "46": ["held tree never moved to", "hook ignores the held tree"],
+    "48": ["nested-inside message dropped"],
+    "49": ["ambiguous held trees pick one"],
+    "50": ["git target ignored"],
+    "51": ["cd ignored"],
+    "53": ["assignment ignored", "quoted directory text dropped"],
+    "54": ["unresolved git dir counted"],
+    "56": ["version note dropped"],
+    "57": ["toplevel substitution unread"],
+    "59": ["brace group hides cd"],
+    "60": ["cap read where RUN-IN moved", "cap refusal names no version"],
+    "61": ["clone not recorded", "clone lost at stop", "whose trees they are not said"],
+    "63": ["clone counts as an own tree"],
+    "64": ["clone judged on the own trees"],
+    "65": ["clone moved during round ignored"],
+    "70": ["config dir recorded", "repo inside config dir recorded"],
+    "71": ["reminder written after the clones", "cut clone record not told", "clone hashed before the own record"],
+    "73": ["resumed agent forgets the clone", "resumed agent takes the record waiting"],
+    "75": ["older hold on a clone reused"],
+    "77": ["resumed agent keeps a removed tree"],
+    "78": ["missing clone held"],
+    "80": ["clone judged before the held tree"],
+    "87": ["spawn records share a temp file"],
+    "93": ["a spawn that names no tree leaves no record"],
+    "94": ["hold counted for another prompt's worktree", "unreadable prompt takes every tree"],
+    "95": ["a record never expires"],
+    "96": ["records of one prompt share a file", "own record left behind"],
+    "99": ["hold counted for another prompt's clone"],
+    "100": ["a cut start is reported"],
+    "105": ["own folder read again after the move"],
+    "106": ["resumed agent forgets the worktree"],
+    "109": ["session that moved not measured"],
+    "111": ["worktree the session was in dropped"],
+    "112": ["nested repository it was in dropped"],
+}
+
+
+def suite(plugin, first_miss=False, first=None):
     """-> (name, want, got) per case. first_miss=True (the selftest): stop at the first case whose
     outcome differs, since one is enough to catch a mutation. With 47 mutations by 60 full runs
-    the selftest passed the 30-minute cap of temp-leak-check.py on macOS CI (0.68.4)."""
+    the selftest passed the 30-minute cap of temp-leak-check.py on macOS CI (0.68.4).
+    first: the number of the case to run before the others."""
     rows = []
     # Windows has no mode bits: a chmod 000 file is still readable there. Shown, never dropped.
     nt_skip = {"19": "mode bits", "29": "mode bits", "42": "a bash git on PATH",
@@ -1339,7 +1491,7 @@ def suite(plugin, first_miss=False):
                "71": "a bash git on PATH", "87": "a bash grep on PATH", "88": "a bash grep on PATH",
                "100": "a bash git on PATH", "101": "a bash git on PATH", "102": "a bash git on PATH",
                "103": "a bash git on PATH"} if os.name == "nt" else {}
-    for name, fn, want in CASES:
+    for name, fn, want in sorted(CASES, key=lambda c: c[0].split("-")[0] != first):
         num = name.split("-")[0]
         if num in nt_skip:
             rows.append((name, "skipped (windows): " + nt_skip[num], "skipped (windows): " + nt_skip[num]))
@@ -1360,6 +1512,7 @@ def suite(plugin, first_miss=False):
 def main():
     if "--selftest" in sys.argv:
         failed = []
+        first = {desc: num for num, descs in TRY_FIRST.items() for desc in descs}
 
         def one(mutation):
             # -> (description, the first case that caught it, or None; or "TARGET NOT FOUND")
@@ -1373,7 +1526,7 @@ def main():
                 if old not in s:
                     return desc, "TARGET NOT FOUND"
                 open(f, "w", encoding="utf-8").write(s.replace(old, new, 1))
-                caught = [n for n, want, got in suite(mp, first_miss=True) if want != got]
+                caught = [n for n, want, got in suite(mp, first_miss=True, first=first.get(desc)) if want != got]
                 return desc, caught[0] if caught else None
             finally:
                 shutil.rmtree(d, ignore_errors=True)

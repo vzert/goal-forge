@@ -1165,8 +1165,8 @@ hold covers that clone's content only (64, 65), a break or a later round that do
 Code's config directory, or sits in it, is not recorded (70). An agent resumed with a message keeps the clone it was
 given (73, 74), and a hold of an earlier round is never reused for a later one (75), nor
 made for a clone that is gone or no repository (78, 79). The
-session's own trees are measured anew on a resume, as before: in the directory it is in now (76), also when the
-worktree of the first round is gone (77). A project named beside the nested repository that was held does not
+session's own trees are measured anew on a resume: when the prompt named none, in the directory it is in now (76), also
+when the worktree it named is gone (77); see 0.79.1 below for the ones it named. A project named beside the nested repository that was held does not
 take its place (80-82), and a nested repository the prompt names is held (83). 84 asks the gate about 1,500
 random histories with and without the clones on record, and only the refusal "not this repository" may change. In 85 and 86 two
 adversaries are spawned in one message, one per clone: a hold counts for its own clone and never for the other's. In 87 and 88 the two spawn hooks run
@@ -1180,6 +1180,13 @@ two files 85, 86, 89, 90, 91, 94 and 96-103 fail; 92, 93, 95 and 104 are control
 
 Since 0.79.0, 105 cases and 74 mutations: called by a relative path, the hook keeps its own libraries when it moves to
 a held worktree that carries a copy of the plugin (105).
+
+Since 0.79.1, 112 cases and 78 mutations: an agent started again with no new spawn, because it stopped with work of its
+own in the background or got a message, is still measured on the worktree its prompt named (106, 107), an edit there
+after its second hold blocks (108), and two at once each keep their own (110). So is one spawned from inside the worktree,
+or a nested repository, that the session has left since (111, 112). The exception is 109: the prompt named only the main
+checkout the session was in, and the session has moved to a worktree of it since; that worktree is measured, as before.
+Against 0.79.0's hook 106, 107, 108, 110, 111 and 112 fail; 109 is a control.
 
 
 ## `partner-scope-branches.py` — what the external partner can read (0.74.0, 0.75.0)
