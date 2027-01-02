@@ -820,19 +820,20 @@ def main():
     check("struct:setup-fields-are-reports", "The fields are the model's report" in st_)
     check("struct:readme-cap", "adversary.max_external_rounds" in fl(readme))
     # 0.80.0: real is not enough, it must harm; and turning the external on is the permission to share.
-    ex_ = fl(read(os.path.join(P, "skills", "goalspec", "steps", "execute.md")))
-    for name, t in (("agent", fa_), ("emitted", fe_)):
+    ex_ = fl(prose(read(os.path.join(P, "skills", "goalspec", "steps", "execute.md"))))
+    for name, t, raw in (("agent", fa_, fl(agent_raw)), ("emitted", fe_, fl(external))):
         check("harm:%s-rule" % name, "must also do harm that nothing existing stops" in t.lower())
         check("harm:%s-never-lowers-a-criterion" % name, "never lowers a claim that is false, or a criterion that fails, in ordinary use or on a case it names" in t)
         check("harm:%s-unchecked-is-not-stopped" % name, "a harm you did not check is not a harm that is stopped" in t)
-        check("harm:%s-old-producer-test-gone" % name, "you name the ordinary producer" not in t and "you name who acts that way" not in t)
+        check("harm:%s-old-producer-test-gone" % name, absent("you name the ordinary producer", raw) and absent("you name who acts that way", raw))
     for name, t in (("agent", fa_), ("emitted", fe_), ("skill", fs_), ("adversary-skill", fk_)):
         check("harm:%s-unnamed-case-does-not-fail-a-criterion" % name, "does not fail it by itself" in t and "or a failed criterion" not in t)
     check("harm:skill-step6", "must also do harm that nothing existing stops" in fs_)
     check("harm:adversary-skill", "harms nobody, or whose harm something existing already stops" in fk_)
     check("harm:readme", "harms nobody, or whose harm something existing already stops" in fl(readme))
     check("harm:executor-rule", "Don't build for a case that does no harm" in ex_ and "Does something already stop it?" in ex_)
-    for name, t in (("skill", fs_), ("adversary-skill", fk_), ("setup", st_), ("route-hook", fl(route_out))):
+    # The short page alone: a step file says "permission" too, and would hide its loss from the short page.
+    for name, t in (("skill", fl(core)), ("adversary-skill", fk_), ("setup", st_), ("route-hook", fl(route_out))):
         check("share:%s-on-is-permission" % name, "permission" in t and "ban" in t.replace("forbid", "ban"))
     check("share:skill-never-in-silence", "Never skip it in silence" in fs_)
     check("share:setup-names-openai", "the data goes to OpenAI" in st_.replace("**", ""))
@@ -970,7 +971,7 @@ def main():
 #                                      -> every negative check must FAIL under some PLANT(X)
 # Then every label must be accounted for: proven positive, proven negative, a declared comment
 # carrier, or one of NO_COMMENT_FORM below. An unclassified label fails the selftest.
-EXPECTED_CHECKS = 303  # the count the selftest proves; a deleted check must not pass silently
+EXPECTED_CHECKS = 327  # the count the selftest proves; a deleted check must not pass silently
 
 CARRIER_FILES = (
     "plugins/goalspec/skills/goalspec/SKILL.md", "plugins/goalspec/skills/goalspec/steps/ask.md",
