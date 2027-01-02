@@ -15,8 +15,9 @@ row since the last hold or the last external round, backend not external, or the
 
 Declared limits: it tells, it never blocks. A new `## Goal-spec` does not reset the count (an executor rewrites
 its spec between rounds), as in subagent_gate.gate(). An external round that gave no verdict is not recorded,
-so the notice comes back at the next break. Two breaks of one agent less than
-RESTART seconds apart are one round; a restart that takes longer counts twice, and the notice comes a round early. With no session id or no run directory it is silent.
+so the notice comes back at the next break. Two breaks of one agent less than RESTART seconds apart are one
+round; a restart that takes longer counts twice, and the notice comes a round early. With no session id or no run
+directory it is silent.
 """
 import json
 import os
@@ -28,8 +29,10 @@ import run_dir  # noqa: E402
 import subagent_gate  # noqa: E402
 
 
-# An agent whose own background work ends starts again and leaves a second record of the same round: 12 to 15 s later
-# in the three pairs found on one machine (2027-01-01). One resumed for a real round took minutes (4 rounds, same day).
+# An agent whose own background work ends starts again and leaves a second record of the same round. This catches only
+# the quick ones: of 1,247 goal-adversary transcripts on one machine (2027-01-01), 24 started again after their report,
+# 13 of them more than 30 s later; 6 of those 13 had broken, and would count twice. The shortest real second round seen
+# in the records came 75 s later, so a longer wait would start to hide real rounds.
 RESTART = 30
 
 
