@@ -753,6 +753,63 @@ MUTATIONS = [
 ]
 
 
+# case -> the mutations it catches. The selftest runs that case first: in list order a mutation that only a late
+# case catches costs dozens of cases, and the run passed the 30-minute cap of temp-leak-check.py on macOS CI
+# (0.80.0, 74 mutations by 57 cases). Only an order: a mutation its case misses, or one not listed, runs them all.
+TRY_FIRST = {
+    "01": ["proof asked of ordinary use", "schema flags never added", "rendered answer dropped"],
+    "02": ["supposed actor always counts"],
+    "05": ["environment counted"],
+    "06": ["record always counts"],
+    "07": ["process counted"],
+    "08": ["autonomy without evidence counts"],
+    "09": ["pre-existing always counts"],
+    "12": ["repeated root demoted again"],
+    "13": ["unresolved counted twice", "no convergence notice"],
+    "15": ["cap never stops", "hook ignores the cap"],
+    "16": ["config cap ignored"],
+    "17": ["cycle never resets"],
+    "18": ["text rounds not counted"],
+    "20": ["autonomy key swapped"],
+    "22": ["model report not cleaned"],
+    "23": ["prompt paragraph dropped"],
+    "24": ["actor evidence read from evidence_kind"],
+    "25": ["model prefix kept"],
+    "26": ["failed runs counted"],
+    "27": ["compared with a text round"],
+    "28": ["empty root merges"],
+    "29": ["derived break not counted"],
+    "30": ["round stamp in seconds"],
+    "31": ["written rules ignored"],
+    "33": ["rule exception ignored", "unsafe can be lowered", "stale figure of the work lowered",
+           "stale figure lowers autonomy", "criterion not asked", "figure not asked", "current figure not asked",
+           "same figure counts as stale", "figures compared as text", "figure place not asked"],
+    "34": ["missed ask lowered", "pending decision of the work lowered", "governed action not asked",
+           "decision text not asked"],
+    "36": ["earlier findings not put in the prompt", "minor notes remembered"],
+    "38": ["memory switch ignored"],
+    "39": ["unresolved row ignored"],
+    "40": ["unchecked not said", "unchecked blocks"],
+    "41": ["older ledger breaks the round"],
+    "42": ["earlier text keeps its lines"],
+    "43": ["id not kept"],
+    "45": ["last row wins", "first row wins"],
+    "46": ["minor repeat hides its row"],
+    "47": ["any relation takes the id"],
+    "48": ["one id for two findings", "first text replaced"],
+    "49": ["earlier findings cut"],
+    "50": ["steps not asked", "none counts as steps", "record ignored", "record taken from any case",
+           "record taken from any evidence"],
+    "51": ["harm not asked", "harm text not asked", "harm answer not asked"],
+    "52": ["stopped harm ignored"],
+    "53": ["stopped harm read from its text", "stopped harm with no name", "stopped harm excuses a false claim",
+           "stopped harm excuses an ordinary criterion"],
+    "54": ["promised cases lowered"],
+    "56": ["a cited criterion exempts a built case"],
+    "57": ["harm asked by category"],
+}
+
+
 WORKERS = min(4, os.cpu_count() or 1)
 
 
@@ -766,13 +823,19 @@ def one(plugin, fn):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def suite(plugin, first=False):
+def suite(plugin, first=False, try_first=None):
     """-> [(name, want, got)], a few cases at a time: each has its own directory and environment.
-    first=True stops at the first case that differs (enough for a mutation)."""
+    first=True stops at the first case that differs (enough for a mutation).
+    try_first: the number of the case to run before the others."""
     if os.name == "nt":  # the structured answer is off on Windows (codex cannot read a Git Bash path)
         s = "skipped (windows): structured answer off"
         return [(name, s, s) for name, _, _ in CASES]
     rows = []
+    for name, fn, want in CASES:
+        if name.split("-")[0] == try_first:
+            got = one(plugin, fn)
+            if got != want:
+                return [(name, want, got)]
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
         todo = {pool.submit(one, plugin, fn): (name, want) for name, fn, want in CASES}
         for f in concurrent.futures.as_completed(todo):
@@ -786,6 +849,7 @@ def suite(plugin, first=False):
 def main():
     if "--selftest" in sys.argv:
         failed = []
+        order = {desc: num for num, descs in TRY_FIRST.items() for desc in descs}
         for desc, rel, old, new in MUTATIONS:
             d = tempfile.mkdtemp(prefix="schema-mut-")
             mp = os.path.join(d, "goalspec")
@@ -798,7 +862,7 @@ def main():
                 shutil.rmtree(d, ignore_errors=True)
                 continue
             open(f, "w", encoding="utf-8").write(s.replace(old, new, 1))
-            caught = [n for n, want, got in suite(mp, first=True) if want != got]
+            caught = [n for n, want, got in suite(mp, first=True, try_first=order.get(desc)) if want != got]
             print("%-40s %s" % (desc, ("caught by " + ", ".join(caught)) if caught else "NOT CAUGHT"))
             if not caught:
                 failed.append(desc)
