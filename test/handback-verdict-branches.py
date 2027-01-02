@@ -278,6 +278,63 @@ def foreign_run_dir(plugin, plant):
     return "%s|%s|%s" % (written, "noted" if note else "no-note", out)
 
 
+def switch(plugin, seq, via="remind", backend="external", ext=None, cap=None, unrecorded=False, agents=None, quoted=False, gap=0):
+    """The notice of two breaks in a row (0.80.0). seq: what each subagent round returned, in order."""
+    d = tempfile.mkdtemp(prefix="hbv-sw-")
+    os.makedirs(os.path.join(d, "home", ".claude"))
+    adv = {"backend": backend}
+    if cap is not None:
+        adv["max_external_rounds"] = cap
+    with open(os.path.join(d, "home", ".claude", "goal.config.json"), "w") as fh:
+        json.dump({"adversary": adv}, fh)
+    parent = jsonl(d, "parent", [said(HOLD, FUTURE)] if quoted else [])
+    for i, v in enumerate(seq):
+        rep = MODEL + "\n- x\n" + (HOLD if v == "hold" else BREAK)
+        agent = agents[i] if agents else "a%d" % i
+        if unrecorded and i == len(seq) - 1:      # the idle race: the report is on disk, the record is not
+            sd = os.path.join(d, "parent", "subagents")
+            os.makedirs(sd)
+            jsonl(sd, "agent-" + agent, sub(handback=rep, ts=now_iso(1)))
+            json.dump({"agentType": ADV}, open(os.path.join(sd, "agent-" + agent + ".meta.json"), "w"))
+            continue
+        call(plugin, "record", {"session_id": SID, "hook_event_name": "SubagentStop", "agent_type": ADV, "cwd": d,
+                                "agent_id": agent, "agent_transcript_path": jsonl(d, "s%d" % i, sub(handback=rep))}, d)
+    if gap:                                       # the rounds ended `gap` seconds apart, not at once
+        import datetime
+        f, i, out = os.path.join(d, "state", "goalspec", "run-" + SID, "subagent-rounds"), 0, []
+        for r in [json.loads(x) for x in open(f)] if os.path.isfile(f) else []:
+            t = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=gap * (len(seq) - 1 - i))
+            out.append(json.dumps(dict(r, ts=t.strftime("%Y-%m-%dT%H:%M:%SZ"))) + "\n")
+            i += not r.get("pending")
+        if out:
+            open(f, "w").writelines(out)
+    for ts in ext or ():
+        rd = os.path.join(d, "state", "goalspec", "run-" + SID)
+        os.makedirs(rd, 0o700, exist_ok=True)     # a mutation may keep the state elsewhere
+        with open(os.path.join(rd, "external-rounds"), "a") as fh:
+            fh.write(json.dumps({"ts": ts, "blocking": [], "schema": True}) + "\n")
+    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PROJECT_DIR", "GOAL_CONFIG_PATH")}
+    env.update(TMPDIR=d, CLAUDE_PLUGIN_ROOT=plugin, XDG_STATE_HOME=os.path.join(d, "state"),
+               LOCALAPPDATA=os.path.join(d, "state"), HOME=os.path.join(d, "home"), USERPROFILE=os.path.join(d, "home"))
+    p = {"session_id": SID, "transcript_path": parent, "cwd": d}
+    if via == "remind":
+        cmd, p = [HOOK_REL, "remind"], dict(p, hook_event_name="UserPromptSubmit")
+    else:
+        cmd = [os.path.join("hooks", "route-external-adversary.sh" if via == "spawn" else "remind-quote-verdict.sh")]
+        p.update(tool_name="Agent", tool_use_id="t9", tool_input={"subagent_type": ADV},
+                 tool_response={"content": [{"type": "text", "text": MODEL + "\n" + (HOLD if seq[-1] == "hold" else BREAK)}]})
+    out = subprocess.run([BASH, os.path.join(plugin, cmd[0])] + cmd[1:], input=json.dumps(p), capture_output=True,
+                         text=True, env=env, cwd=d).stdout.strip()
+    shutil.rmtree(d, ignore_errors=True)
+    if not out:
+        return "silent"
+    o = json.loads(out)
+    ctx, human = o["hookSpecificOutput"]["additionalContext"], o.get("systemMessage", "")
+    agent = "THE EXTERNAL PARTNER IS DUE NOW" in ctx and "permission to send it" in ctx and "one visible line now" in ctx
+    return ("due" if agent else "-") + ("+human" if "le toca al externo" in human else "")
+
+
+BB = ("break", "break")
 FUTURE = "2999-01-01T00:00:00.000Z"
 PAST = "2000-01-01T00:00:00.000Z"
 
@@ -371,10 +428,42 @@ CASES = [
     ("29-marker-consumed-after-remind", marker_consumed, "consumed"),
     ("34-run-dir-wrong-mode-not-used", lambda p: foreign_run_dir(p, "mode755"), "untouched|noted|-"),
     ("35-run-dir-symlink-not-used", lambda p: foreign_run_dir(p, "symlink"), "untouched|noted|-"),
+    # 0.80.0 (issue #20): two breaks in a row with the external configured are said, to the agent and the human.
+    ("60-second-break-says-external-is-due", lambda p: switch(p, BB), "due+human"),
+    ("61-second-break-not-recorded-yet", lambda p: switch(p, BB, unrecorded=True), "due+human"),
+    ("62-second-break-in-the-foreground", lambda p: switch(p, BB, via="quote"), "due+human"),
+    ("63-subagent-spawned-again-anyway", lambda p: switch(p, BB, via="spawn"), "due+human"),
+    ("64-one-break-says-nothing", lambda p: switch(p, BB[:1]), "-"),
+    ("65-a-hold-between-resets", lambda p: switch(p, ("break", "hold", "break")), "-"),
+    ("66-external-off-says-nothing", lambda p: switch(p, BB, backend="subagent"), "-"),
+    ("67-external-round-since-resets", lambda p: switch(p, BB, ext=[FUTURE]), "-"),
+    ("68-external-round-before-does-not", lambda p: switch(p, BB, ext=[PAST]), "due+human"),
+    ("69-external-cap-used-says-nothing", lambda p: switch(p, BB, ext=[PAST], cap=1), "-"),
+    ("70-tenth-break-still-said", lambda p: switch(p, BB * 5), "due+human"),
+    ("72-one-agent-that-starts-again-is-one-round", lambda p: switch(p, BB, agents=("a0", "a0"), via="spawn"), "-"),
+    ("75-restarted-15-s-later-is-one-round", lambda p: switch(p, BB, agents=("a0", "a0"), via="spawn", gap=15), "-"),
+    ("76-resumed-for-a-real-round-is-two", lambda p: switch(p, BB, agents=("a0", "a0"), via="spawn", gap=60), "due+human"),
+    ("73-then-a-second-agent-breaks", lambda p: switch(p, BB + ("break",), agents=("a0", "a0", "a1")), "due+human"),
+    ("74-late-breaks-do-not-pass-a-newer-hold", lambda p: switch(p, BB + ("hold",), quoted=True), "-"),
+    ("71-one-break-spawn-keeps-the-old-reminder", lambda p: switch(p, BB[:1], via="spawn"), "-"),
 ]
 
 HOOK = HOOK_REL
+SW = os.path.join("hooks", "lib", "switch_notice.py")
 MUTATIONS = [
+    ("switch said at one break", SW, "if n < 2 or", "if n < 1 or"),
+    ("switch counts a restart as a round", SW, "RESTART = 30", "RESTART = 5"),
+    ("switch misses a resumed agent", SW, " and later[1] - at < RESTART", ""),
+    ("switch joins two agents", SW, 'later[0] == r.get("agent") and ', ""),
+    ("switch said with external off", SW, 'backend(cwd) != "external"', "False"),
+    ("switch ignores the cap", SW, 'or not external_review.cap(session_id, cwd or ".", "")[0]', ""),
+    ("switch ignores the last external round", SW, "< int(since)", "< 0"),
+    ("switch counts through a hold", SW, 'if r["verdict"] != "break" or', "if"),
+    ("switch misses an unrecorded report", SW, "sorted(arrived,", "sorted((),"),
+    ("switch counts one report twice", SW, "if not any(", "if True or not any("),
+    ("switch not told on hand-back", HOOK, "        if due:", "        if False:"),
+    ("switch not told in the foreground", os.path.join("hooks", "remind-quote-verdict.sh"), "        if due:", "        if False:"),
+    ("switch not told at the spawn", os.path.join("hooks", "route-external-adversary.sh"), "\nif due:", "\nif False:"),
     ("exact type check dropped", HOOK, "    if not ta.is_adversary_type(data.get(\"agent_type\")):\n        sys.exit(0)",
      "    pass"),
     ("type matched as substring", LIB_REL, 'or name.strip().endswith(":goal-adversary"))',

@@ -87,8 +87,8 @@ PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || echo pyt
 # and a file with an accent was misread or rewritten (p-ee6150b00b). Force UTF-8 for every python.
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 
-RESULT=$(printf '%s' "$INPUT" | "$PY" -c '
-import json, sys, re
+RESULT=$(printf '%s' "$INPUT" | LIBDIR="${CLAUDE_PLUGIN_ROOT:-}/hooks/lib" "$PY" -c '
+import json, os, sys, re
 
 def silent():
     sys.exit(0)
@@ -223,6 +223,15 @@ elif models:
     human = "goalspec: el revisor respondió sin un veredicto bien formado; no cuenta como aprobado."
 else:
     human = "goalspec: el revisor corre en segundo plano; su veredicto llegará después."
+if verdicts and verdicts[-1].lower() == "break":
+    try:  # two breaks in a row: the external partner is due (0.80.0, hooks/lib/switch_notice.py)
+        sys.path.insert(0, os.environ.get("LIBDIR", ""))
+        import switch_notice
+        due = switch_notice.notice(data.get("session_id") or "", data.get("cwd") or "")
+        if due:
+            msg, human = msg + "\n\n" + due[0], human + " " + due[1]
+    except Exception:
+        pass
 print(json.dumps({
     "systemMessage": human,
     "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": msg},

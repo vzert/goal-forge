@@ -112,7 +112,11 @@ skill and the hooks use.
 The subagent always runs; `external` adds a backend, it does not replace one (0.47.0). With
 `external` configured, run it **too** when the claimed outcome contains a terminal/irreversible
 action (then close `backends=both`), or as the mandated switch after two consecutive subagent
-breaks; a non-terminal claim with no streak closes on the subagent alone. The external one runs
+breaks; a non-terminal claim with no streak closes on the subagent alone. **Having turned it on is the user's
+permission to send that partner what `adversary.scope` lets it read**: do not skip it or ask again because the
+project holds personal or sensitive data. Only a written ban of the user or the project stops it, and a partner
+that was due and did not run is said in one visible line, never skipped in silence (0.80.0; the full rule is in
+the goalspec skill's `steps/adversary.md`, "Turning it on is the permission to share"). The external one runs
 **after** the subagent's hold, on the content it held (0.66.0; since 0.67.0 a change no tool call of this session made after the hold, such as a shared ledger, does not count): otherwise its hook prints
 `NOT RUN (goalspec external adversary): <why>`, exits 3 and gives no verdict (since 0.68.4 the
 line ends with the goalspec version the session loaded; when the subagent held a worktree of the
@@ -163,11 +167,14 @@ record was cut by a hook timeout lets it run with a notice (the held content is 
   With no threat model declared every hole counts, in doubt a finding is BLOCKING, and a
   pre-existing defect is MINOR only when no success criterion rests on it. The threat model is fixed when the spec is written and only grows; the adversary
   tests it against what the user asked, and one narrowed after a finding counts as BLOCKING. A hole found only by an
-  input the adversary built counts only when that input can really occur (found in real data, an ordinary producer
-  named, its class named by a criterion or the threat model, or a documented input) — otherwise it is MINOR, and so
+  input the adversary built counts only when that input can really occur (found in real data, the
+  ordinary steps that lead to it written out, since naming who would send it is not enough, its class named by a criterion or the threat model, or a documented input) — otherwise it is MINOR, and so
   is a further crafted variant of a root that already has a BLOCKING finding (0.65.7). A hole that needs an actor the
   adversary supposed (another admin in the same seconds, a spoof, an attacker) counts only when that actor can really
-  act, by the same four tests; an ordinary failure nobody causes on purpose counts as before (0.68.0). A round whose findings are all MINOR is a `hold`. Report MINOR notes to the user as notes: they
+  act, by the same four tests; an ordinary failure nobody causes on purpose counts as before (0.68.0). And real is not
+  enough: a case that harms nobody, or whose harm something existing already stops, is MINOR (0.80.0). That never lowers
+  a claim that is false, or a criterion that fails, in ordinary use or on a case it names; a built case that the claim
+  or the criterion does not name does not fail it by itself. A round whose findings are all MINOR is a `hold`. Report MINOR notes to the user as notes: they
   open no round and no pending item (the goalspec skill's step 6, "Severity").
 - On **`break`**: report the confirmed violations to the user with the adversary's ground-truth
   for each. This command runs **one round per invocation** — it does not loop. What happens next

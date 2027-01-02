@@ -496,14 +496,14 @@ outside that threat model, a pre-existing defect no success criterion rests on, 
 and no pending item. The adversary classifies; the executor cannot downgrade. With no threat model declared every hole
 counts, in doubt a finding is BLOCKING, and the threat model is fixed when the spec is written and only grows — the
 adversary tests it against what you asked, and one narrowed after a finding counts as BLOCKING. Since v0.65.7 a hole
-found only by an input the adversary built counts only when that input can really occur — found in the real data, an
-ordinary producer named, its class named by a criterion or by the threat model, or an input the work documents — and
+found only by an input the adversary built counts only when that input can really occur — found in the real data, the
+ordinary steps that lead to it written out, its class named by a criterion or by the threat model, or an input the work documents — and
 a further crafted variant of a root that already broke is a note. In a sample of 55 break rounds from four projects,
 picked by one reader because their blocking findings looked mostly like edge cases (so not a rate over all breaks),
 52 rested on an input only the adversary had built, and 28 came back as a new variant of the same root. Measured before the
 change over 65 real break rounds: 5 had only minor findings, 13 mixed a blocking one with minor ones,
 and in 6 of them the executor had called 8 blocking findings "wording" (a CHANGELOG line
-contradicting the code, a cited path that did not exist, an overstated published figure). Since v0.68.0 the same holds for a hole that needs an actor the adversary supposed (another administrator acting in the same seconds, a spoof, an attacker): it counts only when that actor can really act, and an ordinary failure nobody causes on purpose counts as before. With `codex exec` the hook now decides that from the facts the partner reports in a JSON answer, not from the severity it gives itself, and it stops the partner after `adversary.max_external_rounds` rounds per goal-spec cycle (default 3) so the human decides.
+contradicting the code, a cited path that did not exist, an overstated published figure). Since v0.68.0 the same holds for a hole that needs an actor the adversary supposed (another administrator acting in the same seconds, a spoof, an attacker): it counts only when that actor can really act, and an ordinary failure nobody causes on purpose counts as before. Since v0.80.0 real is not enough either: a case that harms nobody, or whose harm something existing already stops, is a note, and the executor applies the same test before it builds a protection. With `codex exec` the hook now decides that from the facts the partner reports in a JSON answer, not from the severity it gives itself, and it stops the partner after `adversary.max_external_rounds` rounds per goal-spec cycle (default 3) so the human decides.
 
 **What `GOAL_GATE_ENFORCE=1` actually buys (measured, 0.19.0).** It sends the *same reminder* as a
 formal block rather than as advisory context, **at most once per user prompt** — the re-entrant

@@ -48,6 +48,16 @@ Only when your change adds or modifies an instrument (check, marker, gate, alert
 - **Can the consumer be satisfied by non-evidence** — its own template text, an echoed prompt, a wrapper that resolves but does not run?
 - **Grep the rule's key terms across the project** and update or explicitly exempt every carrier (`references/instrument-validity-own-tools.md`).
 
+## Don't build for a case that does no harm
+
+Before you add a protection, a branch, a retry or a message for a case nobody asked about, answer three questions. They are the ones the adversary must answer too (0.80.0):
+
+1. **Does it happen?** You saw it in the real data, or you can write the ordinary steps that lead to it.
+2. **Whom does it harm, and how?** A different message or an untidy row is not harm.
+3. **Does something already stop it?** Look at the next system: if it refuses the second vote, the case is solved.
+
+A "no" to 1 or 2, or a "yes" to 3 → don't build it; one line in the close at most. Otherwise build the smallest change that stops the harm, and when it costs much more than the harm, ask. What the user, a criterion or the declared threat model asks for is not subject to this.
+
 ## Keep your own context small
 
 Every call you make rereads everything already in your context, so what you let in is paid again at each later step.

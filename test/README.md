@@ -1208,7 +1208,7 @@ with a fake `codex` on PATH that writes a chosen JSON answer to the `-o` file (a
 cases, prints a text verdict); the outcome is the verdict the hook resolved plus its notices.
 Hermetic: per-case TMPDIR, HOME, state directory and `CLAUDE_CONFIG_DIR`, no network.
 
-49 cases: the severity rule (an ordinary-use defect blocks even unconfirmed; a supposed actor or a
+57 cases: the severity rule (an ordinary-use defect blocks even unconfirmed; a supposed actor or a
 crafted input only with evidence that it occurs, and a cited line of the vulnerable code is not that; the verifier's environment and the run's bookkeeping never; a
 record only when a reader acts on it; autonomy only with evidence; a pre-existing defect only when a
 criterion rests on it), the counts mapped to the verdict keys, an answer that is not JSON falling
@@ -1221,8 +1221,10 @@ a text round is never the round the next one is compared with; a finding with no
 whatever its `relation`; the two written rules lower a finding with every field agreeing, not with one field off, and
 not when only the rule name is wrong; round 2 is told what blocked round 1, as plain text; an unresolved row blocks;
 a finding that only names an earlier one does not take its place;
-one not checked is a notice; a ledger of an older version is read. Skipped on Windows, where the
-structured answer is off. New in 0.68.0 with no predecessor, so `--selftest` applies 57 mutations to
+one not checked is a notice; a ledger of an older version is read. And what 0.80.0 added (50-57): a built case or a
+supposed actor needs the steps or the record, and a harm; a harm something existing stops is MINOR, except when a
+claim is false or a criterion fails, in ordinary use or on a case it names; what the threat model or the documentation names, and ordinary use, as before. Skipped on Windows, where the
+structured answer is off. New in 0.68.0 with no predecessor, so `--selftest` applies 74 mutations to
 a copy of the plugin and requires a case to notice each. The cases run up to four at a time.
 ## `handback-verdict-branches.py` — reminder to quote a hand-back verdict (0.46.8)
 
@@ -1239,7 +1241,9 @@ by its kind: empty, no verdict line, the placeholder of the template, or a line 
 (cases 06 and 36-47). A record is dropped if the adversary wrote anything after the stop that made
 it (resumed, cases 45-46), and the scan of a just-written report takes it only from a
 SubagentHandback call that is the last thing the adversary wrote, so a running or resumed
-adversary stays silent (cases 40, 44 and 47). 46 cases, hermetic
+adversary stays silent (cases 40, 44 and 47). Since 0.80.0 (issue #20) cases 60-76 cover
+`hooks/lib/switch_notice.py`, the notice of two breaks in a row, in the three hooks that print it: this one,
+`remind-quote-verdict.sh` and `route-external-adversary.sh`. 63 cases, hermetic
 (synthetic transcripts, a per-case `TMPDIR`, `XDG_STATE_HOME` and `HOME`): the reminding ones (hand-back call, last-text fallback,
 bare type, break with its note, a resumed adversary's latest report, two adversaries, a missing
 model line, an identical line quoted only BEFORE the record), the silent ones (other or look-alike
@@ -1251,7 +1255,7 @@ python3 test/handback-verdict-branches.py
 python3 test/handback-verdict-branches.py --selftest
 ```
 
-New in 0.46.8, so `--selftest` copies the plugin and applies 26 mutations (0.62.0 added five of
+New in 0.46.8, so `--selftest` copies the plugin and applies 49 mutations (0.80.0 added thirteen of the notice; 0.62.0 added five of
 `run_dir.py` and cases 34-35, a wrong-mode or symlinked run directory, never used and never read) (type check dropped or
 made a substring, `record` printing, the record not consumed, the quoted check or its time bound
 dropped, text preferred over the hand-back call, the session left out of the key, no per-agent

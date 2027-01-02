@@ -41,7 +41,8 @@ exit 0
 def F(**kw):
     f = {"title": "t", "root": "r", "category": "incomplete", "about": "work", "reader_acts_on_it": False,
          "trigger": "ordinary_use", "evidence_kind": "observed_in_run", "evidence": "ran x, got y",
-         "actor_evidence": "not_applicable",
+         "actor_evidence": "not_applicable", "occurs_by": "", "real_harm": "yes", "harm": "the user loses the row",
+         "harm_stopped": "no", "harm_stopped_by": "",
          "repro": "", "file": "a.py", "criterion": "none", "introduced_by_change": True,
          "written_rule": "none", "claimed_value": "", "current_value": "", "figure_place": "not_applicable",
          "criterion_still_met": "not_applicable", "human_ask": "not_applicable",
@@ -166,18 +167,26 @@ def out(r):
     return "+".join([verdict(r)] + tags(r))
 
 
+STEPS = "1. the user votes. 2. scrolls back. 3. taps the old retry button"
+
+
+def BUILT(**kw):
+    """A case the partner built, with everything that makes it count: steps, harm, nothing that stops it."""
+    return F(**dict(dict(trigger="crafted_input", actor_evidence="named_producer", occurs_by=STEPS), **kw))
+
+
 # --- the cases: each returns the outcome string -------------------------------------------------
 def c01(c):  # an ordinary-use defect of the work counts, even with no evidence beyond the reading
     return out(c.run(ANS(F(evidence_kind="none", evidence=""))))
 
 
-def c02(c):  # a supposed actor with no evidence is MINOR: the round holds
-    return out(c.run(ANS(F(trigger="supposed_actor", evidence_kind="none", evidence=""))))
+def c02(c):  # a supposed actor with no evidence is MINOR, steps and harm written or not: the round holds
+    return out(c.run(ANS(F(trigger="supposed_actor", evidence_kind="none", evidence="", occurs_by=STEPS))))
 
 
 def c03(c):  # a supposed actor seen in the real data counts
     return out(c.run(ANS(F(trigger="supposed_actor", evidence_kind="in_real_data", evidence="log line 7",
-                           actor_evidence="seen_in_real_data"))))
+                           actor_evidence="seen_in_real_data", occurs_by="app.log:7 shows two admins"))))
 
 
 def c04(c):  # a crafted input with no sign it occurs is MINOR
@@ -300,13 +309,13 @@ def c23(c):  # the prompt codex receives asks for the JSON answer and explains e
             "crafted_input", "environment", "reader_acts_on_it", "root:", "actor_evidence", "written_rule:", "stale_figure:",
             "pending_decision:", "claimed_value", "current_value", "criterion_still_met", "pending_decision_text",
             "governed_action_happened", "rule_exception:", "relation and previous:", "previous_id",
-            "evidence of the hole, not of the actor")
+            "evidence of the hole, not of the actor", "an agent that ignores a", "occurs_by,", "real_harm and harm", "harm_stopped and harm_stopped_by")
     return "prompt-ok" if all(k in t for k in keys) else "prompt-missing:" + ",".join(k for k in keys if k not in t)
 
 
 def c24(c):  # the vulnerable line cited as evidence is not evidence of the actor (codex, 2026-10-22)
     return out(c.run(ANS(F(trigger="supposed_actor", category="unsafe", evidence_kind="cited_file_line",
-                           evidence="1-pre.ps1:91 excludes claude-9064-*", actor_evidence="none"))))
+                           evidence="1-pre.ps1:91 excludes claude-9064-*", actor_evidence="none", occurs_by=STEPS))))
 
 
 def c25(c):  # a self-report that already carries the marker name is printed once
@@ -537,6 +546,65 @@ def c49(c):  # a long cycle: the oldest unfixed finding is still listed and stil
     return "%s/%s" % ("- r1-1 (incomplete; a.py): defect 0." in t, verdict(r))
 
 
+def each(c, *fs):
+    return "/".join(verdict(c.run(ANS(f), GOAL_ADVERSARY_MEMORY="0")).split(":")[0] for f in fs)
+
+
+def c50(c):  # naming who would do it is not enough; the ordinary steps, or the record, are (0.80.0)
+    c.config({"adversary": {"max_external_rounds": 0}})
+    return each(c, BUILT(), BUILT(trigger="supposed_actor"), BUILT(occurs_by=""), BUILT(occurs_by="None."),
+                BUILT(trigger="supposed_actor", actor_evidence="seen_in_real_data", occurs_by=""),
+                BUILT(trigger="supposed_actor", actor_evidence="seen_in_real_data", occurs_by="", evidence_kind="in_real_data"),
+                BUILT(occurs_by="", evidence_kind="in_real_data"))
+
+
+def c51(c):  # a real case that harms nobody is a note; a missing answer is not a harm
+    c.config({"adversary": {"max_external_rounds": 0}})
+    return each(c, BUILT(real_harm="no", harm=""), BUILT(harm=""), BUILT(real_harm="not_applicable"), BUILT(real_harm=None))
+
+
+def c52(c):  # issue #20's user: an old retry button, and the next service refuses the second vote
+    c.config({"adversary": {"max_external_rounds": 0}})
+    stop = dict(harm_stopped="yes", harm_stopped_by="the city's endpoint answers 409 already voted (api.md:12)")
+    return each(c, BUILT(**stop), F(**stop), F(category="unsafe", **stop))
+
+
+def c53(c):  # what still blocks though its harm is said to be stopped: a criterion, a false claim, no name, no check
+    c.config({"adversary": {"max_external_rounds": 0}})
+    stop = dict(harm_stopped="yes", harm_stopped_by="endpoint answers 409")
+    return each(c, F(criterion="C2", **stop), F(category="ungrounded", **stop), F(harm_stopped="yes"),
+                F(harm_stopped="not_checked", harm_stopped_by="maybe the endpoint"), F(harm_stopped="no", harm_stopped_by="nothing found"))
+
+
+def c54(c):  # what the threat model or the documentation promises needs neither steps nor harm
+    c.config({"adversary": {"max_external_rounds": 0}})
+    return each(c, *[BUILT(actor_evidence=a, occurs_by="", real_harm="no", harm="") for a in
+                     ("named_in_threat_model", "documented_as_supported")])
+
+
+def c55(c):  # an ordinary-use defect blocks as before, with every new field empty or absent
+    c.config({"adversary": {"max_external_rounds": 0}})
+    old = F()
+    for k in ("occurs_by", "real_harm", "harm", "harm_stopped", "harm_stopped_by"):
+        old.pop(k)
+    return each(c, F(real_harm="no", harm=""), old)
+
+
+def c56(c):  # a built case and a criterion: naming one does not exempt it, unless the criterion names the case
+    c.config({"adversary": {"max_external_rounds": 0}})
+    stop = dict(harm_stopped="yes", harm_stopped_by="endpoint answers 409")
+    named = dict(actor_evidence="named_in_threat_model")
+    return each(c, BUILT(criterion="C3"), BUILT(criterion="C3", occurs_by=""), BUILT(criterion="C3", real_harm="no"),
+                BUILT(criterion="C3", **stop), BUILT(criterion="C3", **dict(stop, **named)), F(criterion="C3", **stop))
+
+
+def c57(c):  # the category changes nothing for a built case; a claim false in ordinary use, or one that names it, counts
+    c.config({"adversary": {"max_external_rounds": 0}})
+    stop = dict(harm_stopped="yes", harm_stopped_by="endpoint answers 409")
+    return each(c, BUILT(category="ungrounded"), BUILT(category="ungrounded", real_harm="no"), BUILT(category="unfalsified", **stop),
+                F(category="ungrounded", real_harm="no", harm="", **stop), BUILT(category="ungrounded", actor_evidence="documented_as_supported", **stop))
+
+
 CASES = [
     ("01-ordinary-use-blocks", c01, "break:0,0,1,0,0+computed+schemaflag"),
     ("02-supposed-actor-no-evidence-minor", c02, "hold+computed+schemaflag"),
@@ -587,9 +655,34 @@ CASES = [
     ("47-naming-an-id-does-not-replace-it", c47, "/".join(["break:0,0,1,0,1"] * 3) + "/True"),
     ("48-first-text-of-an-id-stays", c48, "break:0,0,2,0,0/True/True"),
     ("49-oldest-finding-never-dropped", c49, "True/break:0,0,1,0,0"),
+    ("50-naming-a-producer-is-not-enough", c50, "break/break/hold/hold/hold/break/hold"),
+    ("51-real-but-harmless-is-minor", c51, "hold/hold/hold/hold"),
+    ("52-harm-already-stopped-is-minor", c52, "hold/hold/hold"),
+    ("53-stopped-harm-does-not-excuse-these", c53, "break/break/break/break/break"),
+    ("54-promised-cases-need-no-steps", c54, "break/break"),
+    ("55-ordinary-use-unchanged", c55, "break/break"),
+    ("56-a-criterion-that-does-not-name-the-case", c56, "break/hold/hold/hold/break/break"),
+    ("57-the-category-does-not-exempt-a-built-case", c57, "break/hold/hold/break/break"),
 ]
 
 MUTATIONS = [
+    ("steps not asked", LIB_REL, '        if not said("occurs_by") and not record:', '        if False:'),
+    ("none counts as steps", LIB_REL, 'not in ("", "none", "no",', 'not in ("", "no",'),
+    ("record ignored", LIB_REL, 'not said("occurs_by") and not record:', 'not said("occurs_by"):'),
+    ("record taken from any case", LIB_REL, 'record = f.get("actor_evidence") == "seen_in_real_data" and', 'record ='),
+    ("record taken from any evidence", LIB_REL, 'and f.get("evidence_kind") == "in_real_data" and said("evidence")', 'and said("evidence")'),
+    ("harm not asked", LIB_REL, 'if f.get("real_harm") != "yes" or not said("harm"):', 'if False:'),
+    ("harm text not asked", LIB_REL, 'if f.get("real_harm") != "yes" or not said("harm"):', 'if f.get("real_harm") != "yes":'),
+    ("harm answer not asked", LIB_REL, 'if f.get("real_harm") != "yes" or not said("harm"):', 'if not said("harm"):'),
+    ("harm asked by category", LIB_REL, 'if f.get("real_harm") != "yes" or not said("harm"):', 'if f.get("category") in ("incomplete", "unsafe") and (f.get("real_harm") != "yes" or not said("harm")):'),
+    ("promised cases lowered", LIB_REL, 'if built and f.get("actor_evidence") in', 'if False and f.get("actor_evidence") in'),
+    ("proof asked of ordinary use", LIB_REL, '    if built:\n', '    if True:\n'),
+    ("stopped harm ignored", LIB_REL, 'if f.get("harm_stopped") == "yes" and said("harm_stopped_by") and (built or plain_hole):', 'if False:'),
+    ("stopped harm read from its text", LIB_REL, 'if f.get("harm_stopped") == "yes" and said("harm_stopped_by")', 'if said("harm_stopped_by")'),
+    ("stopped harm with no name", LIB_REL, 'f.get("harm_stopped") == "yes" and said("harm_stopped_by")', 'f.get("harm_stopped") == "yes"'),
+    ("stopped harm excuses a false claim", LIB_REL, 'plain_hole = f.get("category") in ("incomplete", "unsafe") and', 'plain_hole ='),
+    ("stopped harm excuses an ordinary criterion", LIB_REL, ' and str(f.get("criterion") or "none").strip().lower() in ("", "none")\n    if f.get("harm_stopped")', '\n    if f.get("harm_stopped")'),
+    ("a cited criterion exempts a built case", LIB_REL, '(built or plain_hole)', 'plain_hole'),
     ("environment counted", LIB_REL, '    if trig == "environment":\n        return "MINOR"',
      '    if False:\n        return "MINOR"'),
     ("supposed actor always counts", LIB_REL, 'if trig in ("supposed_actor", "crafted_input") and f.get("actor_evidence") in',

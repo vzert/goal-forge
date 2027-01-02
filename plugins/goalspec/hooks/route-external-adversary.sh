@@ -89,6 +89,21 @@ def spawned_before(path, current_id):
         return False
     return False
 
+# 1c. Two breaks in a row and the subagent is spawned again (0.80.0, hooks/lib/switch_notice.py): said on
+#     every such spawn, also when the reminder below was already said. Fail-open.
+try:
+    sys.path.insert(0, os.path.join(os.environ.get("PLUGIN_ROOT") or "", "hooks", "lib"))
+    import switch_notice
+    due = switch_notice.notice(data.get("session_id") or "", data.get("cwd") or "")
+except Exception:
+    due = None
+if due:
+    print(json.dumps({
+        "systemMessage": due[1] + " El agente lanzó otra vez al interno.",
+        "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": due[0]},
+    }))
+    sys.exit(0)
+
 _tp = data.get("transcript_path")
 if isinstance(_tp, str) and _tp and spawned_before(_tp, data.get("tool_use_id")):
     silent()
@@ -129,8 +144,10 @@ msg = ("goalspec config resolves adversary.backend=external (" + ext_cmd + "). T
        "on content the subagent did not hold, unless it broke twice in a row. Read its "
        "[ADVERSARY-VERDICT:]/[ADVERSARY-MODEL:] from there; a terminal run closes backends=both. If neither holds "
        "(a plan, an investigation, a draft not sent, no break streak) the subagent alone is the rule "
-       "and you can ignore this. This nudge cannot see your streak or whether the run is terminal, so "
-       "it fires the same either way. If the external binary is unreachable it fails open to an "
+       "and you can ignore this. This nudge cannot see whether the run is terminal; a second break in a "
+       "row gets its own notice. The human turned this partner on, and that is their permission to send "
+       "it what adversary.scope lets it read: do not skip it over privacy on your own judgement; only a "
+       "written ban of the user or the project stops it, and then you tell the human. If the external binary is unreachable it fails open to an "
        "UNVERIFIED hold — not a block.")
 
 # 0.63.0: the human gets one short line; the full reminder goes to the agent only. On PreToolUse
