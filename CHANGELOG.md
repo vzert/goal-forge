@@ -16,7 +16,7 @@ version bump are never delivered to already-installed users.
   break arrives, and again if it launches the internal one anyway; the human gets one line each time.
   - It tells, it does not block. Silent with a hold or an external round in between, or with the round cap used up.
   - Known limit: an adversary that Claude Code starts again more than 30 seconds after its break is counted as two breaks,
-    so the notice comes a round early (6 of 1,247 goal-adversary transcripts on one machine).
+    so the notice comes a round early (5 of 1,247 goal-adversary transcripts on one machine).
   - A round scoped to the fixes is that next round: `steps/adversary.md` now says it.
 - **The executor answers three questions before it builds a protection nobody asked for** (`steps/execute.md`): does
   it happen, whom does it harm, does something already stop it.

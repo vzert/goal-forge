@@ -30,9 +30,9 @@ import subagent_gate  # noqa: E402
 
 
 # An agent whose own background work ends starts again and leaves a second record of the same round. This catches only
-# the quick ones: of 1,247 goal-adversary transcripts on one machine (2027-01-01), 24 started again after their report,
-# 13 of them more than 30 s later; 6 of those 13 had broken, and would count twice. The shortest real second round seen
-# in the records came 75 s later, so a longer wait would start to hide real rounds.
+# the quick ones: of 1,247 goal-adversary transcripts on one machine (2027-01-01), 23 started again after their report,
+# 12 of them more than 30 s later; 5 of those 12 had broken, and would count twice. The shortest real second round came
+# 65 s later, so a much longer wait would start to hide real rounds.
 RESTART = 30
 
 
